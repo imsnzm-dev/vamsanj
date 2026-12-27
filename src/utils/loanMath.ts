@@ -20,8 +20,14 @@ export type GraceMode =
 
 export type ScoreCostMode =
   | 'amount'         // مبلغ ثابت
+  | 'deposit_lock'   // مسدودی سپرده برای کسب امتیاز
   | 'percent'        // درصدی از کل وام
   | 'units';         // تعداد برگ اوراق/امتیاز × قیمت هر برگ
+
+export type LockAfterMode =
+  | 'none'           // آزادسازی هنگام دریافت وام
+  | 'full_term'      // مسدود تا پایان بازپرداخت اقساط
+  | 'custom';        // مدت مسدودی دلخواه پس از دریافت وام
 
 export interface LoanInput {
   title?: string;
@@ -45,6 +51,14 @@ export interface LoanInput {
   scoreCostPercent: number;    // درصد از اصل وام
   scoreUnitCount: number;      // تعداد برگ اوراق یا امتیاز
   scoreUnitPrice: number;      // قیمت هر برگ (تومان)
+
+  // حالت مسدودی سپرده برای کسب امتیاز (deposit_lock)
+  lockDepositAmount: number;   // مبلغ مسدودی / پس‌انداز (تومان)
+  lockMonthsBefore: number;    // مدت مسدودی قبل از دریافت وام (ماه)
+  lockAfterMode: LockAfterMode; // وضعیت پول پس از دریافت وام
+  lockMonthsAfter: number;     // مدت مسدودی پس از دریافت وام (در حالت دلخواه)
+  lockOpportunityRate: number; // نرخ سود سالانه بانک مدنظر (مثلاً ۲۳ یا ۳۵ درصد)
+  lockResalatMode: boolean;    // فعال‌سازی راهنمای فرمول واقعی بانک رسالت
 
   // هزینه‌های جانبی و سپرده مسدودی
   upfrontFee: number;          // تشکیل پرونده، اعتبارسنجی، سفته، تمبر، ضامن
@@ -108,6 +122,19 @@ export interface LoanResult {
 
   totalDurationMonths: number;
   hasNegativeCashFlowError: boolean;
+
+  depositLockInfo?: {
+    depositAmount: number;
+    monthsBefore: number;
+    monthsAfter: number;
+    totalLockMonths: number;
+    opportunityRate: number;
+    monthlyLostProfit: number;
+    lostProfitBefore: number;
+    lostProfitAfter: number;
+    totalLostProfit: number;
+    resalatMode: boolean;
+  };
 }
 
 export interface LoanPreset {
@@ -185,8 +212,35 @@ export const LOAN_PRESETS: LoanPreset[] = [
     },
   },
   {
+    id: 'resalat_lock',
+    name: 'رسالت (مسدودی و امتیاز)',
+    bank: 'بانک رسالت',
+    summary: '۱۰۰ میلیون · ۲٪ · ۱۰ ماهه · ۵ ماه خواب سپرده',
+    config: {
+      title: 'قرض‌الحسنه رسالت (با مسدودی سپرده)',
+      amount: 100_000_000,
+      annualRate: 2,
+      installmentCount: 10,
+      intervalMonths: 1,
+      method: 'qarz_spread',
+      graceMonths: 0,
+      graceMode: 'none',
+      scoreCostMode: 'deposit_lock',
+      lockDepositAmount: 100_000_000,
+      lockMonthsBefore: 5,
+      lockAfterMode: 'none',
+      lockMonthsAfter: 0,
+      lockOpportunityRate: 30,
+      lockResalatMode: true,
+      upfrontFee: 0,
+      insuranceUpfront: 0,
+      monthlyFee: 0,
+      blockedPercent: 0,
+    },
+  },
+  {
     id: 'resalat',
-    name: 'قرض‌الحسنه رسالت',
+    name: 'رسالت (خرید امتیاز)',
     bank: 'بانک رسالت',
     summary: '۲۰۰ میلیون · ۲٪ · ۲۴ ماهه · خرید امتیاز',
     config: {
@@ -338,6 +392,12 @@ export const DEFAULT_LOAN_INPUT: LoanInput = {
   scoreCostPercent: 20,
   scoreUnitCount: 500,
   scoreUnitPrice: 120_000,
+  lockDepositAmount: 100_000_000,
+  lockMonthsBefore: 5,
+  lockAfterMode: 'none',
+  lockMonthsAfter: 0,
+  lockOpportunityRate: 30,
+  lockResalatMode: false,
   upfrontFee: 0,
   insuranceUpfront: 0,
   monthlyFee: 0,
@@ -345,7 +405,73 @@ export const DEFAULT_LOAN_INPUT: LoanInput = {
   benchmarkRate: 23,
 };
 
+/**
+ * Real Bank Resalat Qarz-ul-Hasaneh scoring formula:
+ * Official 1-month average deposit coefficient:
+ *   10 mo → 20% / mo  (5 months wait = 100% of deposit as a 10-month loan)
+ *   20 mo → 15% / mo
+ *   30 mo → 10% / mo
+ *   40 mo → 5% / mo
+ */
+export function getResalatMonthlyCoefficient(installmentCount: number): number {
+  const n = Math.max(1, installmentCount);
+  if (n <= 10) return 0.2 * (10 / n);
+  if (n <= 20) return 0.2 - ((n - 10) / 10) * 0.05;
+  if (n <= 30) return 0.15 - ((n - 20) / 10) * 0.05;
+  if (n <= 40) return 0.1 - ((n - 30) / 10) * 0.05;
+  return Math.max(0.02, 0.05 - ((n - 40) / 20) * 0.02);
+}
+
+export function calculateResalatEstimate(
+  loanAmount: number,
+  installmentCount: number,
+  depositAmount: number,
+  waitMonths: number
+) {
+  const n = Math.max(1, Math.round(installmentCount));
+  const w = Math.max(1, waitMonths);
+  const coeffPerMonth = getResalatMonthlyCoefficient(n);
+  const score10Month = (Math.max(0, loanAmount) * n) / 10;
+  const depositNeededForLoan = coeffPerMonth > 0 ? loanAmount / (coeffPerMonth * w) : 0;
+  const waitMonthsForEqualLoan =
+    coeffPerMonth > 0 ? Math.ceil((1 / coeffPerMonth) * 10) / 10 : 0;
+  const maxLoanFromDeposit = depositAmount * coeffPerMonth * w;
+  const depositFor10MoIn5Months = loanAmount; // In Resalat: 10-mo loan = 100% of 5-month deposit
+  const max10MonthLoanFromDeposit = depositAmount * 0.2 * w;
+  const exactMonthsForDepositToMatchLoan =
+    depositAmount > 0 && coeffPerMonth > 0
+      ? Math.ceil((loanAmount / (depositAmount * coeffPerMonth)) * 10) / 10
+      : 0;
+
+  return {
+    coeffPerMonth,
+    score10Month,
+    depositNeededForLoan,
+    waitMonthsForEqualLoan,
+    maxLoanFromDeposit,
+    depositFor10MoIn5Months,
+    max10MonthLoanFromDeposit,
+    exactMonthsForDepositToMatchLoan,
+  };
+}
+
 export function resolveScoreCost(input: LoanInput): number {
+  if (input.scoreCostMode === 'deposit_lock') {
+    const d = Math.max(0, input.lockDepositAmount || 0);
+    const mBefore = Math.max(0, Math.round(input.lockMonthsBefore || 0));
+    const totalLoanMonths =
+      (input.graceMode === 'none' ? 0 : Math.max(0, Math.round(input.graceMonths || 0))) +
+      Math.max(1, Math.round(input.installmentCount || 1)) *
+        Math.max(1, Math.round(input.intervalMonths || 1));
+    const mAfter =
+      input.lockAfterMode === 'none'
+        ? 0
+        : input.lockAfterMode === 'full_term'
+        ? totalLoanMonths
+        : Math.max(0, Math.round(input.lockMonthsAfter || 0));
+    const monthlyOpp = (d * Math.max(0, input.lockOpportunityRate || 0)) / 1200;
+    return monthlyOpp * (mBefore + mAfter);
+  }
   if (input.scoreCostMode === 'percent') {
     return Math.max(0, (input.amount * input.scoreCostPercent) / 100);
   }
@@ -921,20 +1047,82 @@ export function calculateLoan(input: LoanInput): LoanResult {
   }
 
   const totalDurationMonths = graceMonths + n * k;
-  const upfrontTotal = scoreCost + otherUpfrontFees + upfrontQarzCommission + discountUpfrontInterest;
+  const isDepositLock = input.scoreCostMode === 'deposit_lock';
+
+  let depositLockInfo: LoanResult['depositLockInfo'] = undefined;
+  let cashUpfrontScoreCost = scoreCost;
+
+  if (isDepositLock) {
+    const dAmt = Math.max(0, input.lockDepositAmount || 0);
+    const mBefore = Math.max(0, Math.round(input.lockMonthsBefore || 0));
+    const mAfter =
+      input.lockAfterMode === 'none'
+        ? 0
+        : input.lockAfterMode === 'full_term'
+        ? totalDurationMonths
+        : Math.max(0, Math.round(input.lockMonthsAfter || 0));
+    const oppRate = Math.max(0, input.lockOpportunityRate || 0);
+    const monthlyLost = (dAmt * oppRate) / 1200;
+    const lostBefore = monthlyLost * mBefore;
+    const lostAfter = monthlyLost * mAfter;
+    depositLockInfo = {
+      depositAmount: dAmt,
+      monthsBefore: mBefore,
+      monthsAfter: mAfter,
+      totalLockMonths: mBefore + mAfter,
+      opportunityRate: oppRate,
+      monthlyLostProfit: monthlyLost,
+      lostProfitBefore: lostBefore,
+      lostProfitAfter: lostAfter,
+      totalLostProfit: lostBefore + lostAfter,
+      resalatMode: Boolean(input.lockResalatMode),
+    };
+    // Lost deposit profit is NOT deducted upfront from loan cash received;
+    // it occurs monthly as an opportunity cost across the exact lock window.
+    cashUpfrontScoreCost = 0;
+  }
+
+  const upfrontTotal =
+    cashUpfrontScoreCost + otherUpfrontFees + upfrontQarzCommission + discountUpfrontInterest;
   const netCashReceived = P - upfrontTotal - blockedAmount;
   const hasNegativeCashFlowError = netCashReceived <= 0;
 
-  // Build exact monthly cash flow array for ALL costs (with score/fees/blocked deposit)
-  const cfAll = new Array<number>(totalDurationMonths + 1).fill(0);
-  cfAll[0] = netCashReceived;
-  for (const row of schedule) {
-    if (row.monthNumber >= 0 && row.monthNumber <= totalDurationMonths) {
-      cfAll[row.monthNumber] -= row.payment;
+  // Build exact monthly cash flow array for ALL costs (with score/fees/blocked deposit or deposit-lock opportunity cost)
+  let cfAll: number[];
+  if (isDepositLock && depositLockInfo) {
+    const { monthsBefore: mb, monthsAfter: ma, monthlyLostProfit: mlp } = depositLockInfo;
+    const timelineLen = mb + Math.max(totalDurationMonths, ma);
+    cfAll = new Array<number>(timelineLen + 1).fill(0);
+    // Lost bank profit during waiting months before loan disbursement
+    for (let m = 1; m <= mb; m++) {
+      cfAll[m] -= mlp;
     }
+    // Loan disbursed at month mb
+    cfAll[mb] += netCashReceived;
+    // Repayments shifted by mb
+    for (const row of schedule) {
+      const idx = mb + row.monthNumber;
+      if (idx >= 0 && idx <= timelineLen) {
+        cfAll[idx] -= row.payment;
+      }
+    }
+    // Lost bank profit while deposit stays locked after loan disbursement
+    for (let m = 1; m <= ma; m++) {
+      cfAll[mb + m] -= mlp;
+    }
+    // Blocked-from-loan holdback returns at end of loan term
+    cfAll[mb + totalDurationMonths] += blockedAmount;
+  } else {
+    cfAll = new Array<number>(totalDurationMonths + 1).fill(0);
+    cfAll[0] = netCashReceived;
+    for (const row of schedule) {
+      if (row.monthNumber >= 0 && row.monthNumber <= totalDurationMonths) {
+        cfAll[row.monthNumber] -= row.payment;
+      }
+    }
+    // Blocked deposit returns to borrower at the end of loan
+    cfAll[totalDurationMonths] += blockedAmount;
   }
-  // Blocked deposit returns to borrower at the end of loan
-  cfAll[totalDurationMonths] += blockedAmount;
 
   // Build cash flow array for bank structure ONLY (no score purchase, no extra fees)
   const cfBankOnly = new Array<number>(totalDurationMonths + 1).fill(0);
@@ -953,8 +1141,13 @@ export function calculateLoan(input: LoanInput): LoanResult {
   const bankOnlyAPR = bankOnlyMonthlyIRR * 12 * 100;
 
   const totalPaidInstallments = schedule.reduce((acc, r) => acc + r.payment, 0);
-  // True cash outflow net of returned principal/blocked deposit
-  const totalPaidAll = totalPaidInstallments + scoreCost + otherUpfrontFees + upfrontQarzCommission + discountUpfrontInterest;
+  // True total economic outflow (including upfront score cost or lost deposit interest)
+  const totalPaidAll =
+    totalPaidInstallments +
+    scoreCost +
+    otherUpfrontFees +
+    upfrontQarzCommission +
+    discountUpfrontInterest;
   const totalCostOfBorrowing = totalPaidAll - P;
 
   const years = totalDurationMonths / 12;
@@ -1018,6 +1211,7 @@ export function calculateLoan(input: LoanInput): LoanResult {
 
     totalDurationMonths,
     hasNegativeCashFlowError,
+    depositLockInfo,
   };
 }
 

@@ -44,6 +44,7 @@ import { DepositLoanTab } from './components/DepositLoanTab';
 import { ToolsAndCompareTab } from './components/ToolsAndCompareTab';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineBanner } from './components/OfflineBanner';
+import { DepositLockControls } from './components/DepositLockControls';
 
 type AppTab = 'calculator' | 'score' | 'reverse' | 'deposit' | 'compare';
 
@@ -593,10 +594,11 @@ export default function App() {
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
                     {(
                       [
                         { id: 'amount', label: 'مبلغ ثابت' },
+                        { id: 'deposit_lock', label: 'مسدودی سپرده' },
                         { id: 'percent', label: 'درصد از وام' },
                         { id: 'units', label: 'تعداد × قیمت' },
                       ] as const
@@ -605,7 +607,7 @@ export default function App() {
                         key={m.id}
                         type="button"
                         onClick={() => updateInput({ scoreCostMode: m.id })}
-                        className={`py-1.5 px-2 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                        className={`py-1.5 px-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                           input.scoreCostMode === m.id
                             ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
                             : 'text-slate-600 dark:text-slate-400'
@@ -615,6 +617,16 @@ export default function App() {
                       </button>
                     ))}
                   </div>
+
+                  {input.scoreCostMode === 'deposit_lock' && (
+                    <DepositLockControls
+                      input={input}
+                      result={result}
+                      onUpdate={updateInput}
+                      unit={unit}
+                      digits={digits}
+                    />
+                  )}
 
                   {input.scoreCostMode === 'amount' && (
                     <MoneyInput
@@ -859,7 +871,9 @@ export default function App() {
 
                     <div className="sm:border-r sm:border-slate-100 dark:sm:border-slate-800 sm:pr-6">
                       <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                        {result.totalHiddenAndScoreCost > 0
+                        {result.depositLockInfo
+                          ? 'نرخ واقعی وام با هزینه فرصت مسدودی (APR)'
+                          : result.totalHiddenAndScoreCost > 0
                           ? 'نرخ واقعی معادل با امتیاز و هزینه‌ها (APR)'
                           : 'نرخ واقعی سالانه (APR)'}
                       </p>
@@ -885,7 +899,8 @@ export default function App() {
                             </strong>
                             {result.scoreRatePremium > 0.1 && (
                               <span className="text-amber-700 dark:text-amber-400 mr-1.5">
-                                (+{formatPercent(result.scoreRatePremium, digits, 1)} اثر امتیاز/هزینه)
+                                (+{formatPercent(result.scoreRatePremium, digits, 1)}{' '}
+                                {result.depositLockInfo ? 'اثر مسدودی' : 'اثر امتیاز/هزینه'})
                               </span>
                             )}
                           </p>

@@ -17,6 +17,7 @@ import {
 } from '../utils/loanMath';
 import { MoneyInput } from './MoneyInput';
 import { ScoreSensitivityChart } from './Charts';
+import { DepositLockControls } from './DepositLockControls';
 
 interface ScoreEquivalenceTabProps {
   input: LoanInput;
@@ -139,19 +140,20 @@ export const ScoreEquivalenceTab: React.FC<ScoreEquivalenceTabProps> = ({
               </span>
             </div>
 
-            <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
               {(
                 [
                   { id: 'amount', label: 'مبلغ کل' },
+                  { id: 'deposit_lock', label: 'مسدودی سپرده' },
                   { id: 'percent', label: 'درصدی از وام' },
-                  { id: 'units', label: 'تعداد × قیمت برگ' },
+                  { id: 'units', label: 'تعداد × قیمت' },
                 ] as const
               ).map((mode) => (
                 <button
                   key={mode.id}
                   type="button"
                   onClick={() => update({ scoreCostMode: mode.id })}
-                  className={`py-1.5 px-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`py-1.5 px-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     input.scoreCostMode === mode.id
                       ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -161,6 +163,16 @@ export const ScoreEquivalenceTab: React.FC<ScoreEquivalenceTabProps> = ({
                 </button>
               ))}
             </div>
+
+            {input.scoreCostMode === 'deposit_lock' && (
+              <DepositLockControls
+                input={input}
+                result={result}
+                onUpdate={update}
+                unit={unit}
+                digits={digits}
+              />
+            )}
 
             {input.scoreCostMode === 'amount' && (
               <MoneyInput

@@ -38,7 +38,7 @@ export const PaymentBreakdownBar: React.FC<BreakdownProps> = ({ result, unit, di
       swatchClass: 'bg-slate-600 dark:bg-slate-400',
     },
     {
-      label: 'هزینه خرید امتیاز / اوراق',
+      label: result.depositLockInfo ? 'هزینه فرصت مسدودی سپرده' : 'هزینه خرید امتیاز / اوراق',
       amount: result.scoreCost,
       pct: scorePct,
       barClass: 'bg-amber-500 dark:bg-amber-400',
