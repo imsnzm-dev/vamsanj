@@ -46,6 +46,7 @@ import { DepositLoanTab } from './components/DepositLoanTab';
 import { ToolsAndCompareTab } from './components/ToolsAndCompareTab';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineBanner } from './components/OfflineBanner';
+import { PWAUpdatePrompt } from './components/PWAUpdatePrompt';
 import { DepositLockControls } from './components/DepositLockControls';
 import { PresetPicker } from './components/PresetPicker';
 import { PlatformCompareCard } from './components/PlatformCompareCard';
@@ -1384,6 +1385,7 @@ export default function App() {
       </nav>
 
       <OfflineBanner />
+      <PWAUpdatePrompt />
     </div>
   );
 }
