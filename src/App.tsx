@@ -110,6 +110,33 @@ export default function App() {
     }
   }, [scenarios]);
 
+  // Keep canonical URL and OpenGraph absolute URLs synced with deployed origin
+  useEffect(() => {
+    const currentUrl = window.location.origin + window.location.pathname;
+    let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!canonical) {
+      canonical = document.createElement('link');
+      canonical.rel = 'canonical';
+      document.head.appendChild(canonical);
+    }
+    canonical.href = currentUrl;
+
+    const setMeta = (attr: 'property' | 'name', key: string, value: string) => {
+      let tag = document.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
+      if (!tag) {
+        tag = document.createElement('meta');
+        tag.setAttribute(attr, key);
+        document.head.appendChild(tag);
+      }
+      tag.content = value;
+    };
+
+    const ogImgAbs = `${window.location.origin}/src/assets/images/vamsanj_og_banner_1798361569490.jpg`;
+    setMeta('property', 'og:url', currentUrl);
+    setMeta('property', 'og:image', ogImgAbs);
+    setMeta('name', 'twitter:image', ogImgAbs);
+  }, []);
+
   const showToast = (msg: string) => {
     setToast(msg);
     window.setTimeout(() => {
@@ -935,6 +962,42 @@ export default function App() {
               digits={digits}
               loanTitle={input.title}
             />
+
+            {/* Crawlable FAQ matching FAQPage JSON-LD */}
+            <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-4 no-print">
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                پرسش‌های متداول درباره محاسبه وام، سود واقعی و خرید امتیاز
+              </h2>
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
+                <details className="py-3 group" open>
+                  <summary className="font-semibold text-slate-800 dark:text-slate-100 cursor-pointer list-none flex items-center justify-between gap-2">
+                    <span>اگر برای وام قرض‌الحسنه ۴ درصد هزینه خرید امتیاز بپردازم، معادل وام چند درصد است؟</span>
+                    <ChevronDown className="h-4 w-4 text-slate-400 shrink-0 transition-transform group-open:rotate-180" />
+                  </summary>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed mt-2">
+                    با وارد کردن مبلغ وام، مدت بازپرداخت، کارمزد بانک و هزینه خرید امتیاز (مبلغ ثابت، درصد از وام یا تعداد برگ اوراق تسه)، نرخ واقعی معادل بانک مرکزی (APR) و نرخ مؤثر مرکب (EAR) دقیقاً با روش جریان نقدی داخلی (IRR) محاسبه می‌شود.
+                  </p>
+                </details>
+                <details className="py-3 group">
+                  <summary className="font-semibold text-slate-800 dark:text-slate-100 cursor-pointer list-none flex items-center justify-between gap-2">
+                    <span>تفاوت روش جدید و قدیم بانک مرکزی در محاسبه اقساط چیست؟</span>
+                    <ChevronDown className="h-4 w-4 text-slate-400 shrink-0 transition-transform group-open:rotate-180" />
+                  </summary>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed mt-2">
+                    در روش جدید (سالواره یا مرکب)، اقساط مساوی هستند و در ماه‌های اول سهم سود بیشتر و سهم اصل کمتر است. در روش قدیم (سود ساده)، سود بر اساس فرمول سنتی محاسبه و به شکل مساوی بین کل اقساط تقسیم می‌شود.
+                  </p>
+                </details>
+                <details className="py-3 group">
+                  <summary className="font-semibold text-slate-800 dark:text-slate-100 cursor-pointer list-none flex items-center justify-between gap-2">
+                    <span>چطور بفهمم خرید امتیاز آماده به‌صرفه‌تر است یا خواباندن سپرده؟</span>
+                    <ChevronDown className="h-4 w-4 text-slate-400 shrink-0 transition-transform group-open:rotate-180" />
+                  </summary>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed mt-2">
+                    در تب «خواب سپرده» مبلغ و مدت خواب پول، ضریب وام و نرخ سود بانکی جایگزین را وارد کنید تا هزینه فرصت سود از دست‌رفته و قیمت سر‌به‌سر منطقی خرید امتیاز آماده محاسبه شود.
+                  </p>
+                </details>
+              </div>
+            </section>
           </div>
         )}
 
