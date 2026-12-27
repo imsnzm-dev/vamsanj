@@ -1353,7 +1353,16 @@ export default function App() {
           <span>
             وام‌سنج · محاسبات بر اساس فرمول‌های استاندارد بانک مرکزی و نرخ بازده داخلی واقعی (IRR) انجام می‌شود.
           </span>
-          <span>تمامی محاسبات و سناریوهای ذخیره‌شده روی مرورگر خودتان نگهداری می‌شوند.</span>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span>تمامی محاسبات روی مرورگر خودتان نگهداری می‌شوند.</span>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event('vamsanj:force-update'))}
+              className="text-teal-700 dark:text-teal-400 hover:underline font-semibold cursor-pointer whitespace-nowrap"
+            >
+              بررسی و بارگذاری آخرین نسخه
+            </button>
+          </div>
         </div>
       </footer>
 
