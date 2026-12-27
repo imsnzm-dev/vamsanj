@@ -18,38 +18,55 @@ interface BreakdownProps {
 export const PaymentBreakdownBar: React.FC<BreakdownProps> = ({ result, unit, digits }) => {
   const total = Math.max(1, result.totalPaidAll);
   const netPct = Math.max(0, (Math.max(0, result.netCashReceived) / total) * 100);
+  const atPurchasePct = Math.max(0, (Math.max(0, result.paidAtPurchase) / total) * 100);
   const bankIntPct = Math.max(0, (result.totalInterestBank / total) * 100);
+  const markupAmount = Math.max(0, result.marketPriceDiff);
+  const markupPct = Math.max(0, (markupAmount / total) * 100);
   const scorePct = Math.max(0, (result.scoreCost / total) * 100);
   const feesPct = Math.max(0, ((result.otherUpfrontFees + result.totalMonthlyFees) / total) * 100);
 
   const items = [
     {
-      label: 'مبلغ خالص دریافتی',
+      label: result.marketPriceDiff !== 0 ? 'ارزش نقدی کالا (خالص)' : 'مبلغ خالص دریافتی',
       amount: Math.max(0, result.netCashReceived),
       pct: netPct,
-      barClass: 'bg-teal-600 dark:bg-teal-500',
-      swatchClass: 'bg-teal-600 dark:bg-teal-500',
+      barClass: 'bg-emerald-600 dark:bg-emerald-500',
+      swatchClass: 'bg-emerald-600 dark:bg-emerald-500',
     },
     {
-      label: 'سود و کارمزد بانک',
+      label: 'قسط اول (زمان خرید)',
+      amount: Math.max(0, result.paidAtPurchase),
+      pct: atPurchasePct,
+      barClass: 'bg-blue-600 dark:bg-blue-500',
+      swatchClass: 'bg-blue-600 dark:bg-blue-500',
+    },
+    {
+      label: 'سود و کارمزد بانک / پلتفرم',
       amount: result.totalInterestBank,
       pct: bankIntPct,
-      barClass: 'bg-slate-600 dark:bg-slate-400',
-      swatchClass: 'bg-slate-600 dark:bg-slate-400',
+      barClass: 'bg-violet-600 dark:bg-violet-500',
+      swatchClass: 'bg-violet-600 dark:bg-violet-500',
+    },
+    {
+      label: 'اختلاف قیمت با بازار نقد',
+      amount: markupAmount,
+      pct: markupPct,
+      barClass: 'bg-orange-500 dark:bg-orange-400',
+      swatchClass: 'bg-orange-500 dark:bg-orange-400',
     },
     {
       label: result.depositLockInfo ? 'هزینه فرصت مسدودی سپرده' : 'هزینه خرید امتیاز / اوراق',
       amount: result.scoreCost,
       pct: scorePct,
-      barClass: 'bg-amber-500 dark:bg-amber-400',
-      swatchClass: 'bg-amber-500 dark:bg-amber-400',
+      barClass: 'bg-amber-400 dark:bg-amber-300',
+      swatchClass: 'bg-amber-400 dark:bg-amber-300',
     },
     {
       label: 'سایر کارمزدها و بیمه',
       amount: result.otherUpfrontFees + result.totalMonthlyFees,
       pct: feesPct,
-      barClass: 'bg-rose-500 dark:bg-rose-400',
-      swatchClass: 'bg-rose-500 dark:bg-rose-400',
+      barClass: 'bg-rose-600 dark:bg-rose-500',
+      swatchClass: 'bg-rose-600 dark:bg-rose-500',
     },
   ].filter((item) => item.amount > 0);
 
@@ -64,13 +81,13 @@ export const PaymentBreakdownBar: React.FC<BreakdownProps> = ({ result, unit, di
         </span>
       </div>
 
-      <div className="flex h-4 w-full overflow-hidden rounded-md bg-slate-100 dark:bg-slate-800">
+      <div className="flex h-5 w-full gap-0.5 overflow-hidden rounded-lg bg-slate-100 dark:bg-slate-800 p-0.5">
         {items.map((item) => (
           <div
             key={item.label}
             style={{ width: `${item.pct}%` }}
             title={`${item.label}: ${formatMoney(item.amount, unit, digits, true)} (${formatPercent(item.pct, digits, 1)})`}
-            className={`${item.barClass} transition-all duration-300`}
+            className={`${item.barClass} first:rounded-r-md last:rounded-l-md transition-all duration-300 min-w-[3px]`}
           />
         ))}
       </div>
@@ -79,7 +96,7 @@ export const PaymentBreakdownBar: React.FC<BreakdownProps> = ({ result, unit, di
         {items.map((item) => (
           <div key={item.label} className="flex items-center justify-between text-xs gap-2">
             <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300 min-w-0">
-              <span className={`h-2.5 w-2.5 rounded-sm shrink-0 ${item.swatchClass}`} />
+              <span className={`h-3 w-3 rounded-[4px] shrink-0 ${item.swatchClass}`} />
               <span className="truncate">{item.label}</span>
             </div>
             <div className="flex items-center gap-2 shrink-0 tabular-nums">

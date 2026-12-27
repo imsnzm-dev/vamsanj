@@ -48,6 +48,7 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineBanner } from './components/OfflineBanner';
 import { DepositLockControls } from './components/DepositLockControls';
 import { PresetPicker } from './components/PresetPicker';
+import { PlatformCompareCard } from './components/PlatformCompareCard';
 
 type AppTab = 'calculator' | 'score' | 'reverse' | 'deposit' | 'compare';
 
@@ -67,9 +68,10 @@ export default function App() {
   const [input, setInput] = useState<LoanInput>(DEFAULT_LOAN_INPUT);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [showScoreSectionInFintech, setShowScoreSectionInFintech] = useState(false);
-  const [activeCategory, setActiveCategory] = useState<PresetCategoryId>('fintech');
+  const [activeCategory, setActiveCategory] = useState<PresetCategoryId>('qarz');
   const [activePlatformId, setActivePlatformId] = useState<string | null>(null);
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [comparePlatformsMode, setComparePlatformsMode] = useState(false);
   const [chartView, setChartView] = useState<'rates' | 'balance'>('rates');
 
   const [unit, setUnit] = useState<CurrencyUnit>(() => {
@@ -196,11 +198,15 @@ export default function App() {
     setActiveCategory(category);
     setActivePlatformId(null);
     setActivePresetId(null);
+    if (category !== 'fintech') {
+      setComparePlatformsMode(false);
+    }
   };
 
   const handleSelectPlatform = (platformId: string) => {
     const platform = PRESET_PLATFORMS.find((p) => p.id === platformId);
     if (!platform || platform.variants.length === 0) return;
+    setComparePlatformsMode(false);
     applyPresetObject(platform.variants[0], platform.id, platform.category);
   };
 
@@ -427,6 +433,44 @@ export default function App() {
               onSelectPreset={applyPresetObject}
             />
 
+            {/* Fintech Mode Toggle: Single vs Side-by-Side 2-Platform Comparison */}
+            {isFintechFocused && (
+              <div className="flex items-center justify-start no-print">
+                <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setComparePlatformsMode(false)}
+                    className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      !comparePlatformsMode
+                        ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    محاسبه یک پلتفرم
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setComparePlatformsMode(true)}
+                    className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      comparePlatformsMode
+                        ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
+                        : 'text-slate-600 dark:text-slate-400'
+                    }`}
+                  >
+                    مقایسه همزمان ۲ پلتفرم
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {isFintechFocused && comparePlatformsMode ? (
+              <PlatformCompareCard
+                unit={unit}
+                digits={digits}
+                initialMarketPrice={input.marketCashPrice}
+              />
+            ) : (
+            <>
             {/* 2-Column Workspace */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
               {/* Simplified Inputs Panel */}
@@ -434,7 +478,7 @@ export default function App() {
                 {/* Loan / Purchase Amount */}
                 <MoneyInput
                   id="loan-amount"
-                  label={isFintechFocused ? 'مبلغ خرید / وام' : 'مبلغ وام'}
+                  label={isFintechFocused ? 'قیمت کالا در پلتفرم' : 'مبلغ وام'}
                   value={input.amount}
                   onChange={(val) => updateInput({ amount: val })}
                   unit={unit}
@@ -459,6 +503,30 @@ export default function App() {
                         ]
                   }
                 />
+
+                {/* Optional Market Cash Price for goods/BNPL */}
+                {isFintechFocused && (
+                  <MoneyInput
+                    id="market-cash-price"
+                    label="قیمت نقدی همین کالا در بازار یا سایت دیگر (اختیاری)"
+                    value={input.marketCashPrice || 0}
+                    onChange={(val) => updateInput({ marketCashPrice: val })}
+                    unit={unit}
+                    digits={digits}
+                    showWords={false}
+                    hint={
+                      result.marketPriceDiff > 0
+                        ? `+${formatMoney(result.marketPriceDiff, unit, digits)} گران‌تر از بازار`
+                        : result.marketPriceDiff < 0
+                        ? `${formatMoney(Math.abs(result.marketPriceDiff), unit, digits)} ارزان‌تر از بازار`
+                        : 'برای کشف سود واقعی اختلاف قیمت'
+                    }
+                    quickValues={[
+                      { label: 'حذف مقایسه', value: 0 },
+                      { label: 'برابر قیمت پلتفرم', value: input.amount },
+                    ]}
+                  />
+                )}
 
                 {/* Core 2-column row: Rate + Installments */}
                 <div className="grid grid-cols-2 gap-3">
@@ -1002,7 +1070,9 @@ export default function App() {
 
                     <div className="sm:border-r sm:border-slate-100 dark:sm:border-slate-800 sm:pr-6">
                       <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                        نرخ واقعی سالانه (APR)
+                        {result.marketPriceDiff !== 0
+                          ? 'نرخ واقعی نسبت به قیمت نقد بازار (APR)'
+                          : 'نرخ واقعی سالانه (APR)'}
                       </p>
                       {result.hasNegativeCashFlowError ? (
                         <p className="text-lg font-bold text-rose-600 mt-2">
@@ -1012,16 +1082,24 @@ export default function App() {
                         <>
                           <p
                             className={`text-3xl font-extrabold tabular-nums mt-1.5 ${
-                              result.equivalentNominalAPR > input.benchmarkRate
+                              result.totalCostOfBorrowing < 0
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : result.equivalentNominalAPR > input.benchmarkRate
                                 ? 'text-amber-700 dark:text-amber-400'
                                 : 'text-teal-700 dark:text-teal-400'
                             }`}
                           >
-                            {formatPercent(result.equivalentNominalAPR, digits, 2)}
+                            {result.totalCostOfBorrowing < 0
+                              ? 'ارزان‌تر از بازار'
+                              : formatPercent(result.equivalentNominalAPR, digits, 2)}
                           </p>
                           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-                            {result.equivalentNominalAPR < 0.01 && result.totalCostOfBorrowing <= 1
+                            {result.totalCostOfBorrowing < 0
+                              ? `${formatMoney(Math.abs(result.totalCostOfBorrowing), unit, digits, true)} کمتر از خرید نقدی بازار`
+                              : result.equivalentNominalAPR < 0.01 && result.totalCostOfBorrowing <= 1
                               ? 'بدون سود و بدون کارمزد اضافی'
+                              : result.marketPriceDiff > 0
+                              ? `شامل ${formatMoney(result.marketPriceDiff, unit, digits, true)} اختلاف قیمت با بازار`
                               : result.depositLockInfo
                               ? `شامل اثر ${formatDigits(result.depositLockInfo.totalLockMonths, digits)} ماه مسدودی سپرده`
                               : result.scoreRatePremium > 0.15
@@ -1141,6 +1219,8 @@ export default function App() {
               digits={digits}
               loanTitle={input.title}
             />
+            </>
+            )}
 
             {/* Why VamSanj + Instant Web App Spotlight */}
             <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-7 space-y-6 no-print">

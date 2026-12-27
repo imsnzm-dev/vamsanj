@@ -69,6 +69,9 @@ export interface LoanInput {
   // خرید اعتباری ۴ قسطه / BNPL (پرداخت قسط اول در لحظه خرید)
   firstInstallmentAtPurchase?: boolean;
 
+  // قیمت نقدی همین کالا در بازار یا سایت دیگر (برای کشف هزینه واقعی اختلاف قیمت)
+  marketCashPrice?: number;
+
   // نرخ معیار برای مقایسه (سود سپرده یا تورم)
   benchmarkRate: number;
 }
@@ -108,9 +111,11 @@ export interface LoanResult {
 
   netCashReceived: number;       // مبلغ خالصی که در لحظه صفر دستتان را می‌گیرد (یا خالص اعتبار پس از قسط اول در BNPL)
   paidAtPurchase: number;        // مبلغ قسط اول که در لحظه خرید پرداخت می‌شود (مدل ۴ قسطه / BNPL)
+  effectiveBaseValue: number;    // مبنای ارزش واقعی دریافتی (قیمت نقد بازار اگر وارد شود، وگرنه اصل وام/خرید)
+  marketPriceDiff: number;       // اختلاف قیمت پلتفرم با قیمت نقد بازار (مثبت = گران‌تر از بازار)
   totalPaidAll: number;          // کل پولی که از جیب شما خارج می‌شود (با احتساب آزادسازی مسدودی)
   totalPaidInstallments: number; // جمع اقساط بانکی (بدون هزینه‌های اولیه)
-  totalCostOfBorrowing: number;  // کل هزینه وام = مجموع سود + کارمزد + امتیاز + هزینه‌ها
+  totalCostOfBorrowing: number;  // کل هزینه وام = مجموع سود + کارمزد + امتیاز + هزینه‌ها + اختلاف با بازار نقد
   costPer100M: number;           // هزینه کل به ازای هر ۱۰۰ میلیون وام
   costRatioPercent: number;      // نسبت کل هزینه به اصل وام (درصد)
 
@@ -188,19 +193,19 @@ export const GRACE_MODE_LABELS: Record<GraceMode, string> = {
 
 export const PRESET_CATEGORIES: PresetCategory[] = [
   {
-    id: 'fintech',
-    label: 'پلتفرم‌های اقساطی',
-    description: 'ازکی‌وام، دیجی‌پی، اسنپ‌پی، ترب‌پی، تپسی‌پی، جت‌پی و سایر سرویس‌های BNPL و خرید کالا',
-  },
-  {
     id: 'qarz',
-    label: 'قرض‌الحسنه و امتیاز',
+    label: 'وام قرض‌الحسنه',
     description: 'رسالت، مهربانی ملی، مهر ایران، ازدواج و فرزندآوری با مسدودی سپرده یا خرید امتیاز',
   },
   {
     id: 'bank',
-    label: 'بانکی و مسکن',
+    label: 'وام بانکی و مسکن',
     description: 'تسهیلات مرابحه ۲۳٪، اوراق مسکن (تسه)، مشارکت مدنی با تنفس و بازپرداخت پلکانی',
+  },
+  {
+    id: 'fintech',
+    label: 'پلتفرم‌های اقساطی',
+    description: 'ازکی‌وام، دیجی‌پی، اسنپ‌پی، ترب‌پی، تپسی‌پی، جت‌پی و سایر سرویس‌های BNPL و خرید کالا',
   },
 ];
 
@@ -907,6 +912,7 @@ export const DEFAULT_LOAN_INPUT: LoanInput = {
   monthlyFee: 0,
   blockedPercent: 0,
   firstInstallmentAtPurchase: false,
+  marketCashPrice: 0,
   benchmarkRate: 23,
 };
 
@@ -1594,14 +1600,18 @@ export function calculateLoan(input: LoanInput): LoanResult {
     cashUpfrontScoreCost = 0;
   }
 
+  const rawMarketPrice = Math.max(0, input.marketCashPrice || 0);
+  const effectiveBaseValue = rawMarketPrice > 0 ? rawMarketPrice : P;
+  const marketPriceDiff = rawMarketPrice > 0 ? P - rawMarketPrice : 0;
+
   const upfrontTotal =
     cashUpfrontScoreCost + otherUpfrontFees + upfrontQarzCommission + discountUpfrontInterest;
-  const netCashReceived = P - upfrontTotal - blockedAmount - paidAtPurchase;
+  const netCashReceived = effectiveBaseValue - upfrontTotal - blockedAmount - paidAtPurchase;
   const hasNegativeCashFlowError = netCashReceived <= 0;
 
   // Build exact monthly cash flow array for ALL costs (with score/fees/blocked deposit or deposit-lock opportunity cost)
   let cfAll: number[];
-  const cfDisbursementAtZero = P - upfrontTotal - blockedAmount;
+  const cfDisbursementAtZero = effectiveBaseValue - upfrontTotal - blockedAmount;
   if (isDepositLock && depositLockInfo) {
     const { monthsBefore: mb, monthsAfter: ma, monthlyLostProfit: mlp } = depositLockInfo;
     const timelineLen = mb + Math.max(totalDurationMonths, ma);
@@ -1661,7 +1671,7 @@ export function calculateLoan(input: LoanInput): LoanResult {
     otherUpfrontFees +
     upfrontQarzCommission +
     discountUpfrontInterest;
-  const totalCostOfBorrowing = totalPaidAll - P;
+  const totalCostOfBorrowing = totalPaidAll - effectiveBaseValue;
 
   const years = totalDurationMonths / 12;
   const flatAnnualRate =
@@ -1708,11 +1718,15 @@ export function calculateLoan(input: LoanInput): LoanResult {
 
     netCashReceived,
     paidAtPurchase,
+    effectiveBaseValue,
+    marketPriceDiff,
     totalPaidAll,
     totalPaidInstallments,
     totalCostOfBorrowing,
-    costPer100M: P > 0 ? (totalCostOfBorrowing / P) * 100_000_000 : 0,
-    costRatioPercent: P > 0 ? (totalCostOfBorrowing / P) * 100 : 0,
+    costPer100M:
+      effectiveBaseValue > 0 ? (totalCostOfBorrowing / effectiveBaseValue) * 100_000_000 : 0,
+    costRatioPercent:
+      effectiveBaseValue > 0 ? (totalCostOfBorrowing / effectiveBaseValue) * 100 : 0,
 
     nominalRate: R,
     equivalentNominalAPR,
