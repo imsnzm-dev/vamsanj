@@ -66,6 +66,9 @@ export interface LoanInput {
   monthlyFee: number;          // کارمزد / بیمه / نگهداری حساب ماهانه
   blockedPercent: number;      // درصد از خود وام که تا پایان مسدود می‌شود
 
+  // خرید اعتباری ۴ قسطه / BNPL (پرداخت قسط اول در لحظه خرید)
+  firstInstallmentAtPurchase?: boolean;
+
   // نرخ معیار برای مقایسه (سود سپرده یا تورم)
   benchmarkRate: number;
 }
@@ -103,7 +106,8 @@ export interface LoanResult {
   blockedAmount: number;         // مبلغ مسدودی از خود وام
   totalHiddenAndScoreCost: number; // امتیاز + پرونده + بیمه یکجا + هزینه‌های ماهانه
 
-  netCashReceived: number;       // مبلغ خالصی که در لحظه صفر دستتان را می‌گیرد
+  netCashReceived: number;       // مبلغ خالصی که در لحظه صفر دستتان را می‌گیرد (یا خالص اعتبار پس از قسط اول در BNPL)
+  paidAtPurchase: number;        // مبلغ قسط اول که در لحظه خرید پرداخت می‌شود (مدل ۴ قسطه / BNPL)
   totalPaidAll: number;          // کل پولی که از جیب شما خارج می‌شود (با احتساب آزادسازی مسدودی)
   totalPaidInstallments: number; // جمع اقساط بانکی (بدون هزینه‌های اولیه)
   totalCostOfBorrowing: number;  // کل هزینه وام = مجموع سود + کارمزد + امتیاز + هزینه‌ها
@@ -137,12 +141,29 @@ export interface LoanResult {
   };
 }
 
+export type PresetCategoryId = 'fintech' | 'qarz' | 'bank';
+
+export interface PresetCategory {
+  id: PresetCategoryId;
+  label: string;
+  description: string;
+}
+
 export interface LoanPreset {
   id: string;
   name: string;
   bank: string;
   summary: string;
+  note?: string;
   config: Partial<LoanInput>;
+}
+
+export interface PresetPlatform {
+  id: string;
+  category: PresetCategoryId;
+  name: string;
+  note: string;
+  variants: LoanPreset[];
 }
 
 export const LOAN_METHOD_LABELS: Record<LoanMethod, string> = {
@@ -165,216 +186,699 @@ export const GRACE_MODE_LABELS: Record<GraceMode, string> = {
   interest_only: 'پرداخت ماهانه فقط سود در دوره تنفس',
 };
 
-export const LOAN_PRESETS: LoanPreset[] = [
+export const PRESET_CATEGORIES: PresetCategory[] = [
   {
-    id: 'ezdevaj',
-    name: 'وام ازدواج',
-    bank: 'بانک مرکزی',
-    summary: '۳۰۰ میلیون · ۴٪ قرض‌الحسنه · ۱۰ ساله',
-    config: {
-      title: 'وام ازدواج',
-      amount: 300_000_000,
-      annualRate: 4,
-      installmentCount: 120,
-      intervalMonths: 1,
-      method: 'qarz_11_1',
-      graceMonths: 0,
-      graceMode: 'none',
-      scoreCostMode: 'amount',
-      scoreCostAmount: 0,
-      upfrontFee: 0,
-      insuranceUpfront: 0,
-      monthlyFee: 0,
-      blockedPercent: 0,
-    },
+    id: 'fintech',
+    label: 'پلتفرم‌های اقساطی',
+    description: 'ازکی‌وام، دیجی‌پی، اسنپ‌پی، ترب‌پی، تپسی‌پی، جت‌پی و سایر سرویس‌های BNPL و خرید کالا',
   },
   {
-    id: 'mehrabani',
-    name: 'مهربانی ملی (با امتیاز)',
-    bank: 'بانک ملی',
-    summary: '۳۰۰ میلیون · ۴٪ · ۱۸ ماهه · هزینه امتیاز مثال',
-    config: {
-      title: 'طرح مهربانی ملی (با خرید امتیاز)',
-      amount: 300_000_000,
-      annualRate: 4,
-      installmentCount: 18,
-      intervalMonths: 1,
-      method: 'qarz_spread',
-      graceMonths: 0,
-      graceMode: 'none',
-      scoreCostMode: 'percent',
-      scoreCostPercent: 25,
-      scoreCostAmount: 75_000_000,
-      upfrontFee: 1_500_000,
-      insuranceUpfront: 0,
-      monthlyFee: 0,
-      blockedPercent: 0,
-    },
+    id: 'qarz',
+    label: 'قرض‌الحسنه و امتیاز',
+    description: 'رسالت، مهربانی ملی، مهر ایران، ازدواج و فرزندآوری با مسدودی سپرده یا خرید امتیاز',
   },
   {
-    id: 'resalat_lock',
-    name: 'رسالت (مسدودی و امتیاز)',
-    bank: 'بانک رسالت',
-    summary: '۱۰۰ میلیون · ۲٪ · ۱۰ ماهه · ۵ ماه خواب سپرده',
-    config: {
-      title: 'قرض‌الحسنه رسالت (با مسدودی سپرده)',
-      amount: 100_000_000,
-      annualRate: 2,
-      installmentCount: 10,
-      intervalMonths: 1,
-      method: 'qarz_spread',
-      graceMonths: 0,
-      graceMode: 'none',
-      scoreCostMode: 'deposit_lock',
-      lockDepositAmount: 100_000_000,
-      lockMonthsBefore: 5,
-      lockAfterMode: 'none',
-      lockMonthsAfter: 0,
-      lockOpportunityRate: 30,
-      lockResalatMode: true,
-      upfrontFee: 0,
-      insuranceUpfront: 0,
-      monthlyFee: 0,
-      blockedPercent: 0,
-    },
-  },
-  {
-    id: 'resalat',
-    name: 'رسالت (خرید امتیاز)',
-    bank: 'بانک رسالت',
-    summary: '۲۰۰ میلیون · ۲٪ · ۲۴ ماهه · خرید امتیاز',
-    config: {
-      title: 'قرض‌الحسنه رسالت (با خرید امتیاز)',
-      amount: 200_000_000,
-      annualRate: 2,
-      installmentCount: 24,
-      intervalMonths: 1,
-      method: 'qarz_spread',
-      graceMonths: 0,
-      graceMode: 'none',
-      scoreCostMode: 'percent',
-      scoreCostPercent: 20,
-      scoreCostAmount: 40_000_000,
-      upfrontFee: 800_000,
-      insuranceUpfront: 0,
-      monthlyFee: 0,
-      blockedPercent: 0,
-    },
-  },
-  {
-    id: 'farzand',
-    name: 'وام فرزندآوری',
-    bank: 'بانک مرکزی',
-    summary: '۸۰ میلیون · ۴٪ · ۴۸ ماهه',
-    config: {
-      title: 'وام فرزندآوری',
-      amount: 80_000_000,
-      annualRate: 4,
-      installmentCount: 48,
-      intervalMonths: 1,
-      method: 'qarz_11_1',
-      graceMonths: 0,
-      graceMode: 'none',
-      scoreCostMode: 'amount',
-      scoreCostAmount: 0,
-      upfrontFee: 0,
-      insuranceUpfront: 0,
-      monthlyFee: 0,
-      blockedPercent: 0,
-    },
-  },
-  {
-    id: 'maskan_oragh',
-    name: 'خرید مسکن (اوراق تسه)',
-    bank: 'بانک مسکن',
-    summary: '۴۸۰ میلیون · ۲۲.۵٪ · ۱۲ ساله · خرید اوراق',
-    config: {
-      title: 'وام خرید مسکن با اوراق تسه',
-      amount: 480_000_000,
-      annualRate: 22.5,
-      installmentCount: 144,
-      intervalMonths: 1,
-      method: 'annuity',
-      graceMonths: 0,
-      graceMode: 'none',
-      scoreCostMode: 'units',
-      scoreUnitCount: 960,
-      scoreUnitPrice: 120_000,
-      upfrontFee: 2_500_000,
-      insuranceUpfront: 0,
-      monthlyFee: 0,
-      blockedPercent: 0,
-    },
-  },
-  {
-    id: 'mehr_iran',
-    name: 'طرح مهر ایران',
-    bank: 'مهر ایران',
-    summary: '۲۵۰ میلیون · ۴٪ · ۳۶ ماهه',
-    config: {
-      title: 'قرض‌الحسنه مهر ایران',
-      amount: 250_000_000,
-      annualRate: 4,
-      installmentCount: 36,
-      intervalMonths: 1,
-      method: 'qarz_11_1',
-      graceMonths: 0,
-      graceMode: 'none',
-      scoreCostMode: 'amount',
-      scoreCostAmount: 0,
-      upfrontFee: 500_000,
-      insuranceUpfront: 0,
-      monthlyFee: 0,
-      blockedPercent: 0,
-    },
-  },
-  {
-    id: 'standard_23',
-    name: 'تسهیلات مرابحه ۲۳٪',
-    bank: 'بانک‌های تجاری',
-    summary: '۵۰۰ میلیون · ۲۳٪ · ۳۶ ماهه · فرمول جدید',
-    config: {
-      title: 'تسهیلات مرابحه ۲۳٪',
-      amount: 500_000_000,
-      annualRate: 23,
-      installmentCount: 36,
-      intervalMonths: 1,
-      method: 'annuity',
-      graceMonths: 0,
-      graceMode: 'none',
-      scoreCostMode: 'amount',
-      scoreCostAmount: 0,
-      upfrontFee: 1_500_000,
-      insuranceUpfront: 0,
-      monthlyFee: 0,
-      blockedPercent: 0,
-    },
-  },
-  {
-    id: 'graduated_grace',
-    name: 'مشارکت مدنی + تنفس و پلکانی',
-    bank: 'تولیدی / مسکن',
-    summary: '۵۰۰ میلیون · ۲۳٪ · ۶ ماه تنفس · پلکانی ۱۰٪',
-    config: {
-      title: 'مشارکت مدنی با تنفس و بازپرداخت پلکانی',
-      amount: 500_000_000,
-      annualRate: 23,
-      installmentCount: 48,
-      intervalMonths: 1,
-      method: 'graduated_pct',
-      stepValue: 10,
-      stepEveryInstallments: 12,
-      graceMonths: 6,
-      graceMode: 'compound',
-      scoreCostMode: 'amount',
-      scoreCostAmount: 0,
-      upfrontFee: 2_000_000,
-      insuranceUpfront: 0,
-      monthlyFee: 0,
-      blockedPercent: 0,
-    },
+    id: 'bank',
+    label: 'بانکی و مسکن',
+    description: 'تسهیلات مرابحه ۲۳٪، اوراق مسکن (تسه)، مشارکت مدنی با تنفس و بازپرداخت پلکانی',
   },
 ];
+
+export const PRESET_PLATFORMS: PresetPlatform[] = [
+  // شاخه اصلی ۱: پلتفرم‌های اقساطی و اعتباری
+  {
+    id: 'azkivam',
+    category: 'fintech',
+    name: 'ازکی‌وام',
+    note: 'نرخ متداول حدود ۲۳٪ سالانه (سقف رایج تا ۳۰۰ تا ۴۰۰ میلیون، ۶ تا ۳۶ ماه با چک صیادی؛ دیرکرد حدود ۰٫۲۲٪ روزانه). مبلغ اعتبارسنجی یا کارمزد عملیات اعلام‌شده را مطابق پیش‌فاکتور ویرایش کنید.',
+    variants: [
+      {
+        id: 'azkivam_long',
+        name: 'خرید کالا و خدمات (۲۴ ماهه)',
+        bank: 'ازکی‌وام',
+        summary: '۱۰۰ م · ۲۳٪ · ۲۴ ماه · قابل ویرایش',
+        config: {
+          title: 'ازکی‌وام (خرید کالا و خدمات)',
+          amount: 100_000_000,
+          annualRate: 23,
+          installmentCount: 24,
+          intervalMonths: 1,
+          method: 'annuity',
+          firstInstallmentAtPurchase: false,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'amount',
+          scoreCostAmount: 0,
+          upfrontFee: 1_000_000,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+      {
+        id: 'azkivam_short',
+        name: 'کوتاه‌مدت (۱۲ ماهه)',
+        bank: 'ازکی‌وام',
+        summary: '۵۰ م · ۲۳٪ · ۱۲ ماه · قابل ویرایش',
+        config: {
+          title: 'ازکی‌وام (طرح ۱۲ ماهه)',
+          amount: 50_000_000,
+          annualRate: 23,
+          installmentCount: 12,
+          intervalMonths: 1,
+          method: 'annuity',
+          firstInstallmentAtPurchase: false,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'amount',
+          scoreCostAmount: 0,
+          upfrontFee: 500_000,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+    ],
+  },
+  {
+    id: 'digipay',
+    category: 'fintech',
+    name: 'دیجی‌پی',
+    note: 'در وام کالایی و لیزینگ دیجی‌پی، هزینه زیرساخت، اشتراک و سفته الکترونیک معمولاً نرخ واقعی را بالاتر از ۲۳٪ (اغلب حدود ۳۵ تا ۴۶٪) می‌برد. رقم دقیق کسرشده در اپلیکیشن را در کارمزد اولیه وارد کنید.',
+    variants: [
+      {
+        id: 'digipay_loan',
+        name: 'وام بانکی / لیزینگ کالا',
+        bank: 'دیجی‌پی',
+        summary: '۱۰۰ م · ۲۳٪ · ۱۲ ماه + کارمزد زیرساخت',
+        config: {
+          title: 'دیجی‌پی (وام کالایی / لیزینگ)',
+          amount: 100_000_000,
+          annualRate: 23,
+          installmentCount: 12,
+          intervalMonths: 1,
+          method: 'annuity',
+          firstInstallmentAtPurchase: false,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'amount',
+          scoreCostAmount: 0,
+          upfrontFee: 6_000_000,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+      {
+        id: 'digipay_bnpl4',
+        name: '۴ قسطه بدون سود',
+        bank: 'دیجی‌پی',
+        summary: '۱۵ م · ۰٪ · قسط اول زمان خرید + ۳ قسط',
+        config: {
+          title: 'دیجی‌پی (۴ قسطه اعتباری)',
+          amount: 15_000_000,
+          annualRate: 0,
+          installmentCount: 4,
+          intervalMonths: 1,
+          method: 'zero_fee',
+          firstInstallmentAtPurchase: true,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'amount',
+          scoreCostAmount: 0,
+          upfrontFee: 0,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+      {
+        id: 'digipay_single',
+        name: 'اعتبار پایان ماه (تک‌قسطه)',
+        bank: 'دیجی‌پی',
+        summary: '۵ م · ۰٪ · تسویه ۱ ماهه',
+        config: {
+          title: 'دیجی‌پی (اعتبار تک‌قسطه)',
+          amount: 5_000_000,
+          annualRate: 0,
+          installmentCount: 1,
+          intervalMonths: 1,
+          method: 'zero_fee',
+          firstInstallmentAtPurchase: false,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'amount',
+          scoreCostAmount: 0,
+          upfrontFee: 0,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+    ],
+  },
+  {
+    id: 'snapppay',
+    category: 'fintech',
+    name: 'اسنپ‌پی',
+    note: 'خرید ۴ قسطه اسنپ‌پی برای خریدار بدون سود و کارمزد (۰٪) و بدون چک و ضامن است. اگر فروشنده قیمت را نسبت به خرید نقدی بالاتر اعلام کرده، مابه‌التفاوت را در کارمزد اولیه وارد کنید تا درصد واقعی مشخص شود.',
+    variants: [
+      {
+        id: 'snapppay_4',
+        name: '۴ قسطه بدون سود (BNPL)',
+        bank: 'اسنپ‌پی',
+        summary: '۲۰ م · ۰٪ · ۲۵٪ زمان خرید + ۳ قسط',
+        config: {
+          title: 'اسنپ‌پی (۴ قسطه بدون سود)',
+          amount: 20_000_000,
+          annualRate: 0,
+          installmentCount: 4,
+          intervalMonths: 1,
+          method: 'zero_fee',
+          firstInstallmentAtPurchase: true,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'amount',
+          scoreCostAmount: 0,
+          upfrontFee: 0,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+      {
+        id: 'snapppay_long',
+        name: 'اقساط بلندمدت کالایی',
+        bank: 'اسنپ‌پی',
+        summary: '۱۰۰ م · ۲۳٪ · ۱۲ ماه · قابل ویرایش',
+        config: {
+          title: 'اسنپ‌پی (طرح اقساطی بلندمدت)',
+          amount: 100_000_000,
+          annualRate: 23,
+          installmentCount: 12,
+          intervalMonths: 1,
+          method: 'annuity',
+          firstInstallmentAtPurchase: false,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'amount',
+          scoreCostAmount: 0,
+          upfrontFee: 0,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+    ],
+  },
+  {
+    id: 'torobpay',
+    category: 'fintech',
+    name: 'ترب‌پی',
+    note: 'مدل استاندارد ترب‌پی ۴ قسط مساوی است: ۲۵٪ در لحظه خرید و ۳ قسط ماهانه بعدی بدون سود و ضامن. اگر تفاوت قیمت نقد و اقساطی وجود دارد، مبلغ اضافه را در کارمزد اولیه ثبت کنید.',
+    variants: [
+      {
+        id: 'torobpay_4',
+        name: '۴ قسطه بدون سود',
+        bank: 'ترب‌پی',
+        summary: '۲۰ م · ۰٪ · ۲۵٪ زمان خرید + ۳ قسط',
+        config: {
+          title: 'ترب‌پی (۴ قسطه بدون سود)',
+          amount: 20_000_000,
+          annualRate: 0,
+          installmentCount: 4,
+          intervalMonths: 1,
+          method: 'zero_fee',
+          firstInstallmentAtPurchase: true,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'amount',
+          scoreCostAmount: 0,
+          upfrontFee: 0,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+      {
+        id: 'torobpay_markup',
+        name: '۴ قسطه با تفاوت قیمت فروشگاه',
+        bank: 'ترب‌پی',
+        summary: '۲۰ م · ۱ م مابه‌التفاوت (مثال)',
+        config: {
+          title: 'ترب‌پی (۴ قسطه با تفاوت قیمت)',
+          amount: 20_000_000,
+          annualRate: 0,
+          installmentCount: 4,
+          intervalMonths: 1,
+          method: 'zero_fee',
+          firstInstallmentAtPurchase: true,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'amount',
+          scoreCostAmount: 0,
+          upfrontFee: 1_000_000,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+    ],
+  },
+  {
+    id: 'tapsipay',
+    category: 'fintech',
+    name: 'تپسی‌پی',
+    note: 'اعتبار سفر تپسی‌پی با تسویه پایان ماه بدون کارمزد است (دیرکرد معمول حدود ۵٪ ماهانه). در طرح‌های اقساطی کالا و سفیران، نرخ سود و کارمزد قرارداد خود را دقیق جایگزین کنید.',
+    variants: [
+      {
+        id: 'tapsipay_monthly',
+        name: 'اعتبار سفر (تسویه پایان ماه)',
+        bank: 'تپسی‌پی',
+        summary: '۵ م · ۰٪ · ۱ قسط ماهانه',
+        config: {
+          title: 'تپسی‌پی (اعتبار پایان ماه)',
+          amount: 5_000_000,
+          annualRate: 0,
+          installmentCount: 1,
+          intervalMonths: 1,
+          method: 'zero_fee',
+          firstInstallmentAtPurchase: false,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'amount',
+          scoreCostAmount: 0,
+          upfrontFee: 0,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+      {
+        id: 'tapsipay_installment',
+        name: 'اقساطی کالا / سفیران',
+        bank: 'تپسی‌پی',
+        summary: '۵۰ م · ۲۳٪ · ۱۲ ماه · قابل ویرایش',
+        config: {
+          title: 'تپسی‌پی (طرح اقساطی)',
+          amount: 50_000_000,
+          annualRate: 23,
+          installmentCount: 12,
+          intervalMonths: 1,
+          method: 'annuity',
+          firstInstallmentAtPurchase: false,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'amount',
+          scoreCostAmount: 0,
+          upfrontFee: 0,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+    ],
+  },
+  {
+    id: 'jetpay',
+    category: 'fintech',
+    name: 'جت‌پی',
+    note: 'شرایط جت‌پی بسته به فروشگاه و تامین‌کننده اعتبار متفاوت است (۴ قسطه یا اقساط چندماهه بانکی). نرخ، تعداد اقساط و کارمزد اعلام‌شده در صفحه خرید را عیناً وارد کنید.',
+    variants: [
+      {
+        id: 'jetpay_4',
+        name: '۴ قسطه اعتباری',
+        bank: 'جت‌پی',
+        summary: '۲۰ م · ۰٪ · قسط اول زمان خرید + ۳ قسط',
+        config: {
+          title: 'جت‌پی (۴ قسطه اعتباری)',
+          amount: 20_000_000,
+          annualRate: 0,
+          installmentCount: 4,
+          intervalMonths: 1,
+          method: 'zero_fee',
+          firstInstallmentAtPurchase: true,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'amount',
+          scoreCostAmount: 0,
+          upfrontFee: 0,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+      {
+        id: 'jetpay_loan',
+        name: 'خرید اقساطی چندماهه',
+        bank: 'جت‌پی',
+        summary: '۵۰ م · ۲۳٪ · ۱۲ ماه · قابل ویرایش',
+        config: {
+          title: 'جت‌پی (اقساط چندماهه)',
+          amount: 50_000_000,
+          annualRate: 23,
+          installmentCount: 12,
+          intervalMonths: 1,
+          method: 'annuity',
+          firstInstallmentAtPurchase: false,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'amount',
+          scoreCostAmount: 0,
+          upfrontFee: 0,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+    ],
+  },
+  {
+    id: 'other_bnpl',
+    category: 'fintech',
+    name: 'تارا و لندو',
+    note: 'قالب‌های پرکاربرد سایر پلتفرم‌های اعتباری (تارا ۴ قسطه، لندو وام کالایی و خرید اقساطی). همه مبالغ، نرخ و هزینه‌های اشتراک و سفته قابل ویرایش است.',
+    variants: [
+      {
+        id: 'tara_4',
+        name: 'تارا (۴ قسطه بدون سود)',
+        bank: 'تارا',
+        summary: '۱۵ م · ۰٪ · قسط اول زمان خرید + ۳ قسط',
+        config: {
+          title: 'تارا (۴ قسطه بدون سود)',
+          amount: 15_000_000,
+          annualRate: 0,
+          installmentCount: 4,
+          intervalMonths: 1,
+          method: 'zero_fee',
+          firstInstallmentAtPurchase: true,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'amount',
+          scoreCostAmount: 0,
+          upfrontFee: 0,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+      {
+        id: 'lendo_loan',
+        name: 'لندو (خرید اقساطی کالا)',
+        bank: 'لندو',
+        summary: '۵۰ م · ۲۳٪ · ۱۲ ماه + کارمزد اشتراک',
+        config: {
+          title: 'لندو (وام خرید کالا)',
+          amount: 50_000_000,
+          annualRate: 23,
+          installmentCount: 12,
+          intervalMonths: 1,
+          method: 'annuity',
+          firstInstallmentAtPurchase: false,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'amount',
+          scoreCostAmount: 0,
+          upfrontFee: 3_500_000,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+    ],
+  },
+
+  // شاخه اصلی ۲: قرض‌الحسنه و امتیاز
+  {
+    id: 'resalat_group',
+    category: 'qarz',
+    name: 'بانک رسالت',
+    note: 'در فرمول رسمی رسالت، به ازای هر ماه خواب سپرده ۲۰٪ وام ۱۰ ماهه تعلق می‌گیرد (۵ ماه خواب سپرده = وام ۱۰ ماهه هم‌اندازه پولتان). هر دو حالت مسدودی سپرده و خرید امتیاز آماده در دسترس است.',
+    variants: [
+      {
+        id: 'resalat_lock',
+        name: 'مسدودی و امتیاز (فرمول واقعی)',
+        bank: 'بانک رسالت',
+        summary: '۱۰۰ م · ۲٪ · ۱۰ ماهه · ۵ ماه خواب سپرده',
+        config: {
+          title: 'قرض‌الحسنه رسالت (با مسدودی سپرده)',
+          amount: 100_000_000,
+          annualRate: 2,
+          installmentCount: 10,
+          intervalMonths: 1,
+          method: 'qarz_spread',
+          firstInstallmentAtPurchase: false,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'deposit_lock',
+          lockDepositAmount: 100_000_000,
+          lockMonthsBefore: 5,
+          lockAfterMode: 'none',
+          lockMonthsAfter: 0,
+          lockOpportunityRate: 30,
+          lockResalatMode: true,
+          upfrontFee: 0,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+      {
+        id: 'resalat',
+        name: 'با خرید امتیاز آماده',
+        bank: 'بانک رسالت',
+        summary: '۲۰۰ م · ۲٪ · ۲۴ ماهه · ۲۰٪ امتیاز مثال',
+        config: {
+          title: 'قرض‌الحسنه رسالت (با خرید امتیاز)',
+          amount: 200_000_000,
+          annualRate: 2,
+          installmentCount: 24,
+          intervalMonths: 1,
+          method: 'qarz_spread',
+          firstInstallmentAtPurchase: false,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'percent',
+          scoreCostPercent: 20,
+          scoreCostAmount: 40_000_000,
+          upfrontFee: 800_000,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+    ],
+  },
+  {
+    id: 'melli_mehr',
+    category: 'qarz',
+    name: 'مهربانی و مهر ایران',
+    note: 'وام‌های قرض‌الحسنه امتیازی بانک ملی و مهر ایران؛ هزینه واقعی خرید امتیاز یا خواب سپرده را می‌توانید مستقیماً روی سود واقعی ببینید.',
+    variants: [
+      {
+        id: 'mehrabani',
+        name: 'مهربانی ملی (با امتیاز)',
+        bank: 'بانک ملی',
+        summary: '۳۰۰ م · ۴٪ · ۱۸ ماهه · ۲۵٪ امتیاز مثال',
+        config: {
+          title: 'طرح مهربانی ملی (با خرید امتیاز)',
+          amount: 300_000_000,
+          annualRate: 4,
+          installmentCount: 18,
+          intervalMonths: 1,
+          method: 'qarz_spread',
+          firstInstallmentAtPurchase: false,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'percent',
+          scoreCostPercent: 25,
+          scoreCostAmount: 75_000_000,
+          upfrontFee: 1_500_000,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+      {
+        id: 'mehr_iran',
+        name: 'طرح مهر ایران',
+        bank: 'مهر ایران',
+        summary: '۲۵۰ م · ۴٪ · ۳۶ ماهه',
+        config: {
+          title: 'قرض‌الحسنه مهر ایران',
+          amount: 250_000_000,
+          annualRate: 4,
+          installmentCount: 36,
+          intervalMonths: 1,
+          method: 'qarz_11_1',
+          firstInstallmentAtPurchase: false,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'amount',
+          scoreCostAmount: 0,
+          upfrontFee: 500_000,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+    ],
+  },
+  {
+    id: 'taklifi',
+    category: 'qarz',
+    name: 'ازدواج و فرزندآوری',
+    note: 'وام‌های تکلیفی بانک مرکزی با کارمزد ۴٪ سالانه و ساختار سنتی قرض‌الحسنه (۱ قسط کارمزد در ابتدای هر سال + ۱۱ قسط اصل).',
+    variants: [
+      {
+        id: 'ezdevaj',
+        name: 'وام ازدواج',
+        bank: 'بانک مرکزی',
+        summary: '۳۰۰ م · ۴٪ · ۱۰ ساله',
+        config: {
+          title: 'وام ازدواج',
+          amount: 300_000_000,
+          annualRate: 4,
+          installmentCount: 120,
+          intervalMonths: 1,
+          method: 'qarz_11_1',
+          firstInstallmentAtPurchase: false,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'amount',
+          scoreCostAmount: 0,
+          upfrontFee: 0,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+      {
+        id: 'farzand',
+        name: 'وام فرزندآوری',
+        bank: 'بانک مرکزی',
+        summary: '۸۰ م · ۴٪ · ۴۸ ماهه',
+        config: {
+          title: 'وام فرزندآوری',
+          amount: 80_000_000,
+          annualRate: 4,
+          installmentCount: 48,
+          intervalMonths: 1,
+          method: 'qarz_11_1',
+          firstInstallmentAtPurchase: false,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'amount',
+          scoreCostAmount: 0,
+          upfrontFee: 0,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+    ],
+  },
+
+  // شاخه اصلی ۳: بانکی و مسکن
+  {
+    id: 'maskan_group',
+    category: 'bank',
+    name: 'مسکن (اوراق تسه)',
+    note: 'وام خرید مسکن با محاسبه دقیق قیمت و تعداد برگ اوراق تسه در کنار سود اسمی بانک مسکن.',
+    variants: [
+      {
+        id: 'maskan_oragh',
+        name: 'خرید مسکن (اوراق تسه)',
+        bank: 'بانک مسکن',
+        summary: '۴۸۰ م · ۲۲.۵٪ · ۱۲ ساله · ۹۶۰ برگ اوراق',
+        config: {
+          title: 'وام خرید مسکن با اوراق تسه',
+          amount: 480_000_000,
+          annualRate: 22.5,
+          installmentCount: 144,
+          intervalMonths: 1,
+          method: 'annuity',
+          firstInstallmentAtPurchase: false,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'units',
+          scoreUnitCount: 960,
+          scoreUnitPrice: 120_000,
+          upfrontFee: 2_500_000,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+    ],
+  },
+  {
+    id: 'commercial_group',
+    category: 'bank',
+    name: 'مرابحه ۲۳٪',
+    note: 'تسهیلات استاندارد بانکی با فرمول جدید بانک مرکزی (سالواره / اقساط مساوی).',
+    variants: [
+      {
+        id: 'standard_23',
+        name: 'تسهیلات مرابحه ۲۳٪',
+        bank: 'بانک‌های تجاری',
+        summary: '۵۰۰ م · ۲۳٪ · ۳۶ ماهه',
+        config: {
+          title: 'تسهیلات مرابحه ۲۳٪',
+          amount: 500_000_000,
+          annualRate: 23,
+          installmentCount: 36,
+          intervalMonths: 1,
+          method: 'annuity',
+          firstInstallmentAtPurchase: false,
+          graceMonths: 0,
+          graceMode: 'none',
+          scoreCostMode: 'amount',
+          scoreCostAmount: 0,
+          upfrontFee: 1_500_000,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+    ],
+  },
+  {
+    id: 'mosharekat_group',
+    category: 'bank',
+    name: 'تنفس و پلکانی',
+    note: 'مناسب وام‌های مشارکت مدنی، ساخت مسکن و تسهیلات تولیدی دارای دوره تنفس و اقساط پلکانی.',
+    variants: [
+      {
+        id: 'graduated_grace',
+        name: 'مشارکت مدنی + تنفس و پلکانی',
+        bank: 'تولیدی / مسکن',
+        summary: '۵۰۰ م · ۲۳٪ · ۶ ماه تنفس · پلکانی ۱۰٪',
+        config: {
+          title: 'مشارکت مدنی با تنفس و بازپرداخت پلکانی',
+          amount: 500_000_000,
+          annualRate: 23,
+          installmentCount: 48,
+          intervalMonths: 1,
+          method: 'graduated_pct',
+          firstInstallmentAtPurchase: false,
+          stepValue: 10,
+          stepEveryInstallments: 12,
+          graceMonths: 6,
+          graceMode: 'compound',
+          scoreCostMode: 'amount',
+          scoreCostAmount: 0,
+          upfrontFee: 2_000_000,
+          insuranceUpfront: 0,
+          monthlyFee: 0,
+          blockedPercent: 0,
+        },
+      },
+    ],
+  },
+];
+
+export const LOAN_PRESETS: LoanPreset[] = PRESET_PLATFORMS.flatMap((p) => p.variants);
 
 export const DEFAULT_LOAN_INPUT: LoanInput = {
   title: 'محاسبه وام',
@@ -402,6 +906,7 @@ export const DEFAULT_LOAN_INPUT: LoanInput = {
   insuranceUpfront: 0,
   monthlyFee: 0,
   blockedPercent: 0,
+  firstInstallmentAtPurchase: false,
   benchmarkRate: 23,
 };
 
@@ -715,17 +1220,23 @@ export function calculateLoan(input: LoanInput): LoanResult {
   let totalInterestBank = totalGraceInterest;
   let totalMonthlyFees = input.graceMode === 'interest_only' ? monthlyFeePerInstallment * graceMonths : 0;
 
+  const firstAtZero = Boolean(input.firstInstallmentAtPurchase) && graceMonths === 0;
   const repaymentPayments: number[] = [];
 
   if (input.method === 'annuity' || input.method === 'zero_fee') {
-    const basePmt =
+    const rawAnnuity =
       input.method === 'zero_fee'
         ? effectivePrincipal / n
         : calcAnnuityPayment(effectivePrincipal, periodicRate, n);
+    const basePmt =
+      firstAtZero && input.method === 'annuity' && periodicRate > 0
+        ? rawAnnuity / (1 + periodicRate)
+        : rawAnnuity;
     for (let i = 1; i <= n; i++) {
-      const monthNum = graceMonths + i * k;
+      const monthNum = graceMonths + (firstAtZero ? i - 1 : i) * k;
       const [jy, jm] = addMonthsToJalali(todayY, todayM, monthNum);
-      const interest = input.method === 'zero_fee' ? 0 : remaining * periodicRate;
+      const interest =
+        input.method === 'zero_fee' || (firstAtZero && i === 1) ? 0 : remaining * periodicRate;
       let principalSlice = basePmt - interest;
       if (i === n) principalSlice = remaining;
       const pmtTotal = principalSlice + interest + spreadGracePerInstallment + monthlyFeePerInstallment;
@@ -741,7 +1252,7 @@ export function calculateLoan(input: LoanInput): LoanResult {
         jalaliYear: jy,
         jalaliMonth: jm,
         isGrace: false,
-        label: 'قسط عادی',
+        label: firstAtZero && i === 1 ? 'قسط اول (زمان خرید)' : 'قسط عادی',
         payment: pmtTotal,
         principal: principalSlice,
         interest: interest + spreadGracePerInstallment,
@@ -1046,7 +1557,8 @@ export function calculateLoan(input: LoanInput): LoanResult {
     }
   }
 
-  const totalDurationMonths = graceMonths + n * k;
+  const totalDurationMonths = graceMonths + (firstAtZero ? Math.max(0, n - 1) * k : n * k);
+  const paidAtPurchase = firstAtZero ? schedule.find((r) => !r.isGrace && r.monthNumber === 0)?.payment ?? 0 : 0;
   const isDepositLock = input.scoreCostMode === 'deposit_lock';
 
   let depositLockInfo: LoanResult['depositLockInfo'] = undefined;
@@ -1084,11 +1596,12 @@ export function calculateLoan(input: LoanInput): LoanResult {
 
   const upfrontTotal =
     cashUpfrontScoreCost + otherUpfrontFees + upfrontQarzCommission + discountUpfrontInterest;
-  const netCashReceived = P - upfrontTotal - blockedAmount;
+  const netCashReceived = P - upfrontTotal - blockedAmount - paidAtPurchase;
   const hasNegativeCashFlowError = netCashReceived <= 0;
 
   // Build exact monthly cash flow array for ALL costs (with score/fees/blocked deposit or deposit-lock opportunity cost)
   let cfAll: number[];
+  const cfDisbursementAtZero = P - upfrontTotal - blockedAmount;
   if (isDepositLock && depositLockInfo) {
     const { monthsBefore: mb, monthsAfter: ma, monthlyLostProfit: mlp } = depositLockInfo;
     const timelineLen = mb + Math.max(totalDurationMonths, ma);
@@ -1098,7 +1611,7 @@ export function calculateLoan(input: LoanInput): LoanResult {
       cfAll[m] -= mlp;
     }
     // Loan disbursed at month mb
-    cfAll[mb] += netCashReceived;
+    cfAll[mb] += cfDisbursementAtZero;
     // Repayments shifted by mb
     for (const row of schedule) {
       const idx = mb + row.monthNumber;
@@ -1114,7 +1627,7 @@ export function calculateLoan(input: LoanInput): LoanResult {
     cfAll[mb + totalDurationMonths] += blockedAmount;
   } else {
     cfAll = new Array<number>(totalDurationMonths + 1).fill(0);
-    cfAll[0] = netCashReceived;
+    cfAll[0] = cfDisbursementAtZero;
     for (const row of schedule) {
       if (row.monthNumber >= 0 && row.monthNumber <= totalDurationMonths) {
         cfAll[row.monthNumber] -= row.payment;
@@ -1194,6 +1707,7 @@ export function calculateLoan(input: LoanInput): LoanResult {
     totalHiddenAndScoreCost: scoreCost + otherUpfrontFees + totalMonthlyFees,
 
     netCashReceived,
+    paidAtPurchase,
     totalPaidAll,
     totalPaidInstallments,
     totalCostOfBorrowing,

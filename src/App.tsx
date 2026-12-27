@@ -26,8 +26,10 @@ import {
   GraceMode,
   LoanInput,
   LOAN_METHOD_LABELS,
-  LOAN_PRESETS,
   LoanMethod,
+  LoanPreset,
+  PRESET_PLATFORMS,
+  PresetCategoryId,
   resolveScoreCost,
   SavedScenario,
 } from './utils/loanMath';
@@ -45,6 +47,7 @@ import { ToolsAndCompareTab } from './components/ToolsAndCompareTab';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineBanner } from './components/OfflineBanner';
 import { DepositLockControls } from './components/DepositLockControls';
+import { PresetPicker } from './components/PresetPicker';
 
 type AppTab = 'calculator' | 'score' | 'reverse' | 'deposit' | 'compare';
 
@@ -63,6 +66,11 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('calculator');
   const [input, setInput] = useState<LoanInput>(DEFAULT_LOAN_INPUT);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [showScoreSectionInFintech, setShowScoreSectionInFintech] = useState(false);
+  const [activeCategory, setActiveCategory] = useState<PresetCategoryId>('fintech');
+  const [activePlatformId, setActivePlatformId] = useState<string | null>(null);
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [chartView, setChartView] = useState<'rates' | 'balance'>('rates');
 
   const [unit, setUnit] = useState<CurrencyUnit>(() => {
     try {
@@ -165,15 +173,35 @@ export default function App() {
     setInput((prev) => ({ ...prev, ...patch }));
   };
 
-  const applyPreset = (presetId: string) => {
-    const preset = LOAN_PRESETS.find((p) => p.id === presetId);
-    if (!preset) return;
+  const applyPresetObject = (
+    preset: LoanPreset,
+    platformId: string,
+    category: PresetCategoryId
+  ) => {
+    setActiveCategory(category);
+    setActivePlatformId(platformId);
+    setActivePresetId(preset.id);
+    if (category === 'fintech') {
+      setShowScoreSectionInFintech(false);
+    }
     setInput((prev) => ({
       ...DEFAULT_LOAN_INPUT,
       benchmarkRate: prev.benchmarkRate,
       ...preset.config,
     }));
-    showToast(`قالب «${preset.name}» اعمال شد.`);
+    showToast(`قالب «${preset.name}» بارگذاری شد.`);
+  };
+
+  const handleSelectCategory = (category: PresetCategoryId) => {
+    setActiveCategory(category);
+    setActivePlatformId(null);
+    setActivePresetId(null);
+  };
+
+  const handleSelectPlatform = (platformId: string) => {
+    const platform = PRESET_PLATFORMS.find((p) => p.id === platformId);
+    if (!platform || platform.variants.length === 0) return;
+    applyPresetObject(platform.variants[0], platform.id, platform.category);
   };
 
   const handleSaveScenario = () => {
@@ -205,10 +233,21 @@ export default function App() {
   };
 
   const handleLoadScenario = (sc: SavedScenario) => {
-    setInput({ ...sc.input });
+    setInput({ ...DEFAULT_LOAN_INPUT, ...sc.input });
+    setActivePlatformId(null);
+    setActivePresetId(null);
     setActiveTab('calculator');
     showToast(`سناریوی «${sc.name}» بارگذاری شد.`);
   };
+
+  const isFintechFocused = activeCategory === 'fintech';
+  const hasActiveScoreSettings =
+    input.scoreCostMode !== 'amount' || input.scoreCostAmount > 0;
+  const shouldShowScoreControls =
+    !isFintechFocused || showScoreSectionInFintech || hasActiveScoreSettings;
+  const showInlineUpfrontFee = isFintechFocused || input.upfrontFee > 0;
+  const canUseFirstAtPurchase =
+    input.method === 'annuity' || input.method === 'zero_fee';
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F6F8FA] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
@@ -272,15 +311,15 @@ export default function App() {
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
               {activeTab === 'calculator' &&
-                'روش‌های جدید و قدیم بانک مرکزی · قرض‌الحسنه · پلکانی · دوره تنفس · محاسبه دقیق نرخ واقعی پس از هزینه خرید امتیاز'}
+                'پلتفرم‌های اقساطی، قرض‌الحسنه و بانکی با قابلیت ویرایش کامل هر شرط'}
               {activeTab === 'score' &&
-                'تحلیل دقیق جهش درصد سود وام با خرید امتیاز مهربانی، رسالت، مهر و اوراق مسکن'}
+                'تحلیل دقیق جهش درصد سود وام با خرید امتیاز و اوراق'}
               {activeTab === 'reverse' &&
-                'کشف نرخ واقعی از روی قسط، مقایسه خرید نقدی و اقساطی و محاسبه جریان نقدی دلخواه'}
+                'کشف نرخ واقعی از روی قسط و مقایسه خرید نقدی و اقساطی'}
               {activeTab === 'deposit' &&
-                'مقایسه هوشمند بین خواباندن سپرده و خرید امتیاز آماده بر اساس سود بانکی'}
+                'مقایسه خواباندن سپرده و خرید امتیاز آماده بر اساس سود بانکی'}
               {activeTab === 'compare' &&
-                `${formatDigits(scenarios.length, digits)} سناریوی ذخیره‌شده · تسویه زودهنگام · پرداخت اضافه · جریمه دیرکرد · مبدل نرخ`}
+                `${formatDigits(scenarios.length, digits)} سناریو · تسویه زودهنگام · پرداخت اضافه · جریمه دیرکرد · مبدل نرخ`}
             </p>
           </div>
 
@@ -354,6 +393,9 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setInput(DEFAULT_LOAN_INPUT);
+                  setActivePlatformId(null);
+                  setActivePresetId(null);
+                  setShowScoreSectionInFintech(false);
                   showToast('مقادیر به حالت پیش‌فرض بازگشت.');
                 }}
                 aria-label="بازنشانی"
@@ -374,79 +416,58 @@ export default function App() {
 
         {/* TAB 1: Main Loan Calculator */}
         {activeTab === 'calculator' && (
-          <div className="space-y-6">
-            {/* Quick Iranian Bank Loan Presets */}
-            <div className="flex items-center gap-2 overflow-x-auto pb-1 clean-scroll no-print">
-              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0 ml-1">
-                قالب‌های آماده:
-              </span>
-              {LOAN_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => applyPreset(preset.id)}
-                  className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-teal-600 hover:text-teal-700 dark:hover:border-teal-400 dark:hover:text-teal-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  {preset.name}
-                </button>
-              ))}
-            </div>
+          <div className="space-y-5">
+            {/* 2-Level Main Branch -> Sub-Branch Platform Picker */}
+            <PresetPicker
+              activeCategory={activeCategory}
+              activePlatformId={activePlatformId}
+              activePresetId={activePresetId}
+              onSelectCategory={handleSelectCategory}
+              onSelectPlatform={handleSelectPlatform}
+              onSelectPreset={applyPresetObject}
+            />
 
             {/* 2-Column Workspace */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Inputs Panel */}
-              <div className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5 no-print">
-                {/* Method selector */}
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="loan-method"
-                    className="text-sm font-semibold text-slate-800 dark:text-slate-100"
-                  >
-                    نوع وام و فرمول محاسبه
-                  </label>
-                  <select
-                    id="loan-method"
-                    value={input.method}
-                    onChange={(e) => updateInput({ method: e.target.value as LoanMethod })}
-                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2.5 px-3 text-sm font-medium text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/15"
-                  >
-                    {Object.entries(LOAN_METHOD_LABELS).map(([key, label]) => (
-                      <option key={key} value={key}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* Loan Amount */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+              {/* Simplified Inputs Panel */}
+              <div className="lg:col-span-5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4 no-print">
+                {/* Loan / Purchase Amount */}
                 <MoneyInput
                   id="loan-amount"
-                  label="مبلغ وام"
+                  label={isFintechFocused ? 'مبلغ خرید / وام' : 'مبلغ وام'}
                   value={input.amount}
                   onChange={(val) => updateInput({ amount: val })}
                   unit={unit}
                   digits={digits}
                   showSlider
-                  min={10_000_000}
-                  max={2_000_000_000}
-                  sliderStep={10_000_000}
-                  quickValues={[
-                    { label: '۵۰ م', value: 50_000_000 },
-                    { label: '۱۰۰ م', value: 100_000_000 },
-                    { label: '۳۰۰ م', value: 300_000_000 },
-                    { label: '۵۰۰ م', value: 500_000_000 },
-                    { label: '۱ م.د', value: 1_000_000_000 },
-                  ]}
+                  min={isFintechFocused ? 1_000_000 : 10_000_000}
+                  max={isFintechFocused ? 500_000_000 : 2_000_000_000}
+                  sliderStep={isFintechFocused ? 1_000_000 : 10_000_000}
+                  quickValues={
+                    isFintechFocused
+                      ? [
+                          { label: '۱۰ م', value: 10_000_000 },
+                          { label: '۲۰ م', value: 20_000_000 },
+                          { label: '۵۰ م', value: 50_000_000 },
+                          { label: '۱۰۰ م', value: 100_000_000 },
+                        ]
+                      : [
+                          { label: '۵۰ م', value: 50_000_000 },
+                          { label: '۱۰۰ م', value: 100_000_000 },
+                          { label: '۳۰۰ م', value: 300_000_000 },
+                          { label: '۵۰۰ م', value: 500_000_000 },
+                        ]
+                  }
                 />
 
-                {/* Rate + Installments + Interval */}
-                <div className="grid grid-cols-3 gap-3">
+                {/* Core 2-column row: Rate + Installments */}
+                <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1.5">
                     <label
                       htmlFor="loan-rate"
                       className="text-xs font-semibold text-slate-700 dark:text-slate-300"
                     >
-                      سود / کارمزد (٪)
+                      سود / کارمزد سالانه (٪)
                     </label>
                     <input
                       id="loan-rate"
@@ -460,7 +481,7 @@ export default function App() {
                           annualRate: Math.min(200, parseNumericInput(e.target.value, true)),
                         })
                       }
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2 px-3 text-right text-sm font-semibold tabular-nums disabled:opacity-50 focus:border-teal-600 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2.5 px-3 text-right text-sm font-semibold tabular-nums disabled:opacity-50 focus:border-teal-600 focus:outline-none"
                     />
                   </div>
 
@@ -469,7 +490,7 @@ export default function App() {
                       htmlFor="loan-count"
                       className="text-xs font-semibold text-slate-700 dark:text-slate-300"
                     >
-                      تعداد اقساط
+                      تعداد اقساط (ماه)
                     </label>
                     <input
                       id="loan-count"
@@ -482,51 +503,39 @@ export default function App() {
                           installmentCount: Math.max(1, Math.min(600, parseNumericInput(e.target.value))),
                         })
                       }
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2 px-3 text-right text-sm font-semibold tabular-nums focus:border-teal-600 focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="loan-interval"
-                      className="text-xs font-semibold text-slate-700 dark:text-slate-300"
-                    >
-                      فاصله (ماه)
-                    </label>
-                    <input
-                      id="loan-interval"
-                      type="text"
-                      inputMode="numeric"
-                      dir="ltr"
-                      value={formatDigits(input.intervalMonths, digits)}
-                      onChange={(e) =>
-                        updateInput({
-                          intervalMonths: Math.max(1, Math.min(24, parseNumericInput(e.target.value))),
-                        })
-                      }
-                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2 px-3 text-right text-sm font-semibold tabular-nums focus:border-teal-600 focus:outline-none"
+                      className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2.5 px-3 text-right text-sm font-semibold tabular-nums focus:border-teal-600 focus:outline-none"
                     />
                   </div>
                 </div>
 
-                {/* Quick Rate & Term Chips */}
+                {/* Compact quick chips */}
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
                   <div className="flex items-center gap-1 flex-wrap">
                     <span className="text-slate-400">نرخ:</span>
-                    {[2, 4, 18, 22.5, 23].map((r) => (
+                    {[0, 2, 4, 23].map((r) => (
                       <button
                         key={r}
                         type="button"
-                        onClick={() => updateInput({ annualRate: r })}
+                        onClick={() =>
+                          updateInput({
+                            annualRate: r,
+                            method:
+                              r === 0
+                                ? 'zero_fee'
+                                : input.method === 'zero_fee'
+                                ? 'annuity'
+                                : input.method,
+                          })
+                        }
                         className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-teal-600 cursor-pointer"
                       >
-                        {formatPercent(r, digits, 1)}
+                        {formatPercent(r, digits, 0)}
                       </button>
                     ))}
                   </div>
                   <div className="flex items-center gap-1 flex-wrap">
-                    <span className="text-slate-400">ماه:</span>
-                    {[12, 18, 24, 36, 60, 120].map((m) => (
+                    <span className="text-slate-400">قسط:</span>
+                    {[1, 4, 12, 24, 36].map((m) => (
                       <button
                         key={m}
                         type="button"
@@ -539,14 +548,84 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Calculation Formula */}
+                <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <label
+                    htmlFor="loan-method"
+                    className="text-xs font-semibold text-slate-700 dark:text-slate-300 block"
+                  >
+                    فرمول محاسبه اقساط
+                  </label>
+                  <select
+                    id="loan-method"
+                    value={input.method}
+                    onChange={(e) => {
+                      const nextMethod = e.target.value as LoanMethod;
+                      updateInput({
+                        method: nextMethod,
+                        ...(nextMethod !== 'annuity' && nextMethod !== 'zero_fee'
+                          ? { firstInstallmentAtPurchase: false }
+                          : {}),
+                      });
+                    }}
+                    className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2.5 px-3 text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none"
+                  >
+                    {Object.entries(LOAN_METHOD_LABELS).map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+
+                  {canUseFirstAtPurchase && (
+                    <label className="flex items-center justify-between gap-3 pt-1 cursor-pointer select-none">
+                      <span className="text-xs text-slate-600 dark:text-slate-300">
+                        قسط اول در لحظه خرید پرداخت می‌شود (مدل ۴ قسطه)
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(input.firstInstallmentAtPurchase)}
+                        onChange={(e) =>
+                          updateInput({ firstInstallmentAtPurchase: e.target.checked })
+                        }
+                        className="h-4 w-4 accent-teal-700 rounded shrink-0"
+                      />
+                    </label>
+                  )}
+                </div>
+
+                {/* Inline Platform / Upfront Fee (prominent for fintech BNPL & leasing) */}
+                {showInlineUpfrontFee && (
+                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
+                    <MoneyInput
+                      label="کارمزد / زیرساخت / تفاوت قیمت نقد و اقساط"
+                      value={input.upfrontFee}
+                      onChange={(v) => updateInput({ upfrontFee: v })}
+                      unit={unit}
+                      digits={digits}
+                      showWords={false}
+                      hint={
+                        input.upfrontFee > 0 && input.amount > 0
+                          ? formatPercent((input.upfrontFee / input.amount) * 100, digits, 1)
+                          : undefined
+                      }
+                      quickValues={[
+                        { label: '۰', value: 0 },
+                        { label: '۵٪', value: Math.round(input.amount * 0.05) },
+                        { label: '۱۰٪', value: Math.round(input.amount * 0.1) },
+                      ]}
+                    />
+                  </div>
+                )}
+
                 {/* Graduated Loan Options */}
                 {(input.method === 'graduated_pct' || input.method === 'graduated_fixed') && (
                   <div className="pt-3 border-t border-slate-100 dark:border-slate-800 grid grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                         {input.method === 'graduated_pct'
-                          ? 'درصد افزایش هر پله (٪)'
-                          : `مبلغ افزایش هر پله (${unit === 'toman' ? 'تومان' : 'ریال'})`}
+                          ? 'افزایش هر پله (٪)'
+                          : `افزایش هر پله (${unit === 'toman' ? 'تومان' : 'ریال'})`}
                       </label>
                       <input
                         type="text"
@@ -579,152 +658,172 @@ export default function App() {
                   </div>
                 )}
 
-                {/* STAR FEATURE: Score Purchase Cost / Upfront Bonds */}
-                <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                      هزینه خرید امتیاز / اوراق وام
-                    </span>
+                {/* Score Purchase / Deposit Lock Section (open in Qarz/Bank, 1-tap toggle in Fintech) */}
+                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
+                  {isFintechFocused && !hasActiveScoreSettings ? (
                     <button
                       type="button"
-                      onClick={() => setActiveTab('score')}
-                      className="text-xs font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                      onClick={() => setShowScoreSectionInFintech((s) => !s)}
+                      className="w-full flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-400 cursor-pointer py-1"
                     >
-                      تحلیل کامل امتیاز
+                      <span>هزینه خرید امتیاز / مسدودی سپرده (اختیاری)</span>
+                      {showScoreSectionInFintech ? (
+                        <ChevronUp className="h-4 w-4" />
+                      ) : (
+                        <ChevronDown className="h-4 w-4" />
+                      )}
                     </button>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
-                    {(
-                      [
-                        { id: 'amount', label: 'مبلغ ثابت' },
-                        { id: 'deposit_lock', label: 'مسدودی سپرده' },
-                        { id: 'percent', label: 'درصد از وام' },
-                        { id: 'units', label: 'تعداد × قیمت' },
-                      ] as const
-                    ).map((m) => (
+                  ) : (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                        هزینه خرید امتیاز / مسدودی سپرده
+                      </span>
                       <button
-                        key={m.id}
                         type="button"
-                        onClick={() => updateInput({ scoreCostMode: m.id })}
-                        className={`py-1.5 px-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                          input.scoreCostMode === m.id
-                            ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
-                            : 'text-slate-600 dark:text-slate-400'
-                        }`}
+                        onClick={() => setActiveTab('score')}
+                        className="text-xs font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
                       >
-                        {m.label}
+                        تحلیل کامل
                       </button>
-                    ))}
-                  </div>
-
-                  {input.scoreCostMode === 'deposit_lock' && (
-                    <DepositLockControls
-                      input={input}
-                      result={result}
-                      onUpdate={updateInput}
-                      unit={unit}
-                      digits={digits}
-                    />
-                  )}
-
-                  {input.scoreCostMode === 'amount' && (
-                    <MoneyInput
-                      label="مبلغ پرداختی بابت امتیاز / اوراق"
-                      value={input.scoreCostAmount}
-                      onChange={(val) => updateInput({ scoreCostAmount: val })}
-                      unit={unit}
-                      digits={digits}
-                      hint={
-                        currentScoreCost > 0 && input.amount > 0
-                          ? formatPercent((currentScoreCost / input.amount) * 100, digits, 1)
-                          : undefined
-                      }
-                      quickValues={[
-                        { label: '۰', value: 0 },
-                        { label: '۱۰٪', value: Math.round(input.amount * 0.1) },
-                        { label: '۲۰٪', value: Math.round(input.amount * 0.2) },
-                        { label: '۳۰٪', value: Math.round(input.amount * 0.3) },
-                      ]}
-                    />
-                  )}
-
-                  {input.scoreCostMode === 'percent' && (
-                    <div className="space-y-1.5">
-                      <div className="flex justify-between text-xs tabular-nums">
-                        <span className="text-slate-600 dark:text-slate-300">
-                          درصد هزینه خرید امتیاز
-                        </span>
-                        <span className="font-bold text-amber-700 dark:text-amber-400">
-                          {formatPercent(input.scoreCostPercent, digits, 1)} ·{' '}
-                          {formatMoney(currentScoreCost, unit, digits, true)}
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={0}
-                        max={50}
-                        step={0.5}
-                        value={Math.min(50, input.scoreCostPercent)}
-                        onChange={(e) => updateInput({ scoreCostPercent: Number(e.target.value) })}
-                        className="bank-slider w-full"
-                      />
                     </div>
                   )}
 
-                  {input.scoreCostMode === 'units' && (
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="space-y-1">
-                        <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          تعداد برگ اوراق
-                        </label>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          dir="ltr"
-                          value={formatDigits(input.scoreUnitCount, digits)}
-                          onChange={(e) =>
-                            updateInput({ scoreUnitCount: parseNumericInput(e.target.value) })
+                  {shouldShowScoreControls && (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
+                        {(
+                          [
+                            { id: 'amount', label: 'مبلغ ثابت' },
+                            { id: 'deposit_lock', label: 'مسدودی سپرده' },
+                            { id: 'percent', label: 'درصد از وام' },
+                            { id: 'units', label: 'تعداد × قیمت' },
+                          ] as const
+                        ).map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => updateInput({ scoreCostMode: m.id })}
+                            className={`py-1.5 px-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                              input.scoreCostMode === m.id
+                                ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
+                                : 'text-slate-600 dark:text-slate-400'
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {input.scoreCostMode === 'deposit_lock' && (
+                        <DepositLockControls
+                          input={input}
+                          result={result}
+                          onUpdate={updateInput}
+                          unit={unit}
+                          digits={digits}
+                        />
+                      )}
+
+                      {input.scoreCostMode === 'amount' && (
+                        <MoneyInput
+                          label="مبلغ پرداختی بابت امتیاز / اوراق"
+                          value={input.scoreCostAmount}
+                          onChange={(val) => updateInput({ scoreCostAmount: val })}
+                          unit={unit}
+                          digits={digits}
+                          showWords={false}
+                          hint={
+                            currentScoreCost > 0 && input.amount > 0
+                              ? formatPercent((currentScoreCost / input.amount) * 100, digits, 1)
+                              : undefined
                           }
-                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2 px-3 text-right text-sm font-semibold tabular-nums"
+                          quickValues={[
+                            { label: '۰', value: 0 },
+                            { label: '۱۰٪', value: Math.round(input.amount * 0.1) },
+                            { label: '۲۰٪', value: Math.round(input.amount * 0.2) },
+                            { label: '۳۰٪', value: Math.round(input.amount * 0.3) },
+                          ]}
                         />
-                      </div>
-                      <div className="space-y-1">
-                        <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          قیمت هر برگ ({unit === 'toman' ? 'تومان' : 'ریال'})
-                        </label>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          dir="ltr"
-                          value={formatDigits(
-                            unit === 'rial'
-                              ? Math.round(input.scoreUnitPrice * 10)
-                              : Math.round(input.scoreUnitPrice),
-                            digits
-                          )}
-                          onChange={(e) => {
-                            const raw = parseNumericInput(e.target.value);
-                            updateInput({ scoreUnitPrice: unit === 'rial' ? raw / 10 : raw });
-                          }}
-                          className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2 px-3 text-right text-sm font-semibold tabular-nums"
-                        />
-                      </div>
-                      <p className="col-span-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                        مجموع: <strong className="text-amber-700 dark:text-amber-400">{formatMoney(currentScoreCost, unit, digits, true)}</strong>
-                      </p>
+                      )}
+
+                      {input.scoreCostMode === 'percent' && (
+                        <div className="space-y-1.5">
+                          <div className="flex justify-between text-xs tabular-nums">
+                            <span className="text-slate-600 dark:text-slate-300">
+                              درصد هزینه خرید امتیاز
+                            </span>
+                            <span className="font-bold text-amber-700 dark:text-amber-400">
+                              {formatPercent(input.scoreCostPercent, digits, 1)} ·{' '}
+                              {formatMoney(currentScoreCost, unit, digits, true)}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={50}
+                            step={0.5}
+                            value={Math.min(50, input.scoreCostPercent)}
+                            onChange={(e) => updateInput({ scoreCostPercent: Number(e.target.value) })}
+                            className="bank-slider w-full"
+                          />
+                        </div>
+                      )}
+
+                      {input.scoreCostMode === 'units' && (
+                        <div className="grid grid-cols-2 gap-3">
+                          <div className="space-y-1">
+                            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                              تعداد برگ اوراق
+                            </label>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              dir="ltr"
+                              value={formatDigits(input.scoreUnitCount, digits)}
+                              onChange={(e) =>
+                                updateInput({ scoreUnitCount: parseNumericInput(e.target.value) })
+                              }
+                              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2 px-3 text-right text-sm font-semibold tabular-nums"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                              قیمت هر برگ ({unit === 'toman' ? 'تومان' : 'ریال'})
+                            </label>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              dir="ltr"
+                              value={formatDigits(
+                                unit === 'rial'
+                                  ? Math.round(input.scoreUnitPrice * 10)
+                                  : Math.round(input.scoreUnitPrice),
+                                digits
+                              )}
+                              onChange={(e) => {
+                                const raw = parseNumericInput(e.target.value);
+                                updateInput({ scoreUnitPrice: unit === 'rial' ? raw / 10 : raw });
+                              }}
+                              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2 px-3 text-right text-sm font-semibold tabular-nums"
+                            />
+                          </div>
+                          <p className="col-span-2 text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                            مجموع: <strong className="text-amber-700 dark:text-amber-400">{formatMoney(currentScoreCost, unit, digits, true)}</strong>
+                          </p>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
 
-                {/* Expandable Advanced Options: Grace Period, Upfront Fees, Insurance, Blocked Deposit */}
-                <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
+                {/* Expandable Advanced Options */}
+                <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
                   <button
                     type="button"
                     onClick={() => setShowAdvanced((s) => !s)}
                     className="w-full flex items-center justify-between text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-400 cursor-pointer py-1"
                   >
-                    <span>گزینه‌های پیشرفته (تنفس، کارمزد پرونده، بیمه، مسدودی)</span>
+                    <span>تنظیمات پیشرفته (فاصله اقساط، تنفس، بیمه، مسدودی وام)</span>
                     {showAdvanced ? (
                       <ChevronUp className="h-4 w-4" />
                     ) : (
@@ -734,8 +833,28 @@ export default function App() {
 
                   {showAdvanced && (
                     <div className="pt-4 space-y-4">
-                      {/* Grace period */}
                       <div className="grid grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <label
+                            htmlFor="loan-interval"
+                            className="text-xs font-semibold text-slate-700 dark:text-slate-300"
+                          >
+                            فاصله بین اقساط (ماه)
+                          </label>
+                          <input
+                            id="loan-interval"
+                            type="text"
+                            inputMode="numeric"
+                            dir="ltr"
+                            value={formatDigits(input.intervalMonths, digits)}
+                            onChange={(e) =>
+                              updateInput({
+                                intervalMonths: Math.max(1, Math.min(24, parseNumericInput(e.target.value))),
+                              })
+                            }
+                            className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2 px-3 text-right text-sm font-semibold tabular-nums"
+                          />
+                        </div>
                         <div className="space-y-1">
                           <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                             دوره تنفس (ماه)
@@ -760,9 +879,12 @@ export default function App() {
                             className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2 px-3 text-right text-sm font-semibold tabular-nums"
                           />
                         </div>
+                      </div>
+
+                      {input.graceMonths > 0 && (
                         <div className="space-y-1">
                           <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                            نحوه محاسبه تنفس
+                            نحوه محاسبه سود تنفس
                           </label>
                           <select
                             value={input.graceMode}
@@ -778,16 +900,18 @@ export default function App() {
                             ))}
                           </select>
                         </div>
-                      </div>
+                      )}
 
-                      <MoneyInput
-                        label="کارمزد تشکیل پرونده، اعتبارسنجی، سفته و تمبر"
-                        value={input.upfrontFee}
-                        onChange={(v) => updateInput({ upfrontFee: v })}
-                        unit={unit}
-                        digits={digits}
-                        showWords={false}
-                      />
+                      {!showInlineUpfrontFee && (
+                        <MoneyInput
+                          label="کارمزد تشکیل پرونده، اعتبارسنجی و سفته"
+                          value={input.upfrontFee}
+                          onChange={(v) => updateInput({ upfrontFee: v })}
+                          unit={unit}
+                          digits={digits}
+                          showWords={false}
+                        />
+                      )}
 
                       <div className="grid grid-cols-2 gap-3">
                         <MoneyInput
@@ -799,7 +923,7 @@ export default function App() {
                           showWords={false}
                         />
                         <MoneyInput
-                          label="هزینه/بیمه ماهانه"
+                          label="هزینه/اشتراک ماهانه"
                           value={input.monthlyFee}
                           onChange={(v) => updateInput({ monthlyFee: v })}
                           unit={unit}
@@ -833,14 +957,16 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Results Panel */}
-              <div className="lg:col-span-7 space-y-6">
-                {/* Primary Hero KPI Card */}
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-6">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pb-5 border-b border-slate-100 dark:border-slate-800">
+              {/* Summary-First Results Panel */}
+              <div className="lg:col-span-7 space-y-5">
+                {/* Primary KPI Card */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pb-5 border-b border-slate-100 dark:border-slate-800">
                     <div>
                       <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                        {input.method === 'qarz_11_1'
+                        {result.paidAtPurchase > 0
+                          ? `مبلغ هر قسط (${formatDigits(input.installmentCount, digits)} قسط مساوی)`
+                          : input.method === 'qarz_11_1'
                           ? 'مبلغ قسط اصل ماهانه (۱۱ ماه)'
                           : input.method === 'graduated_pct' || input.method === 'graduated_fixed'
                           ? 'قسط شروع (پله اول)'
@@ -854,6 +980,11 @@ export default function App() {
                           {unit === 'toman' ? 'تومان' : 'ریال'}
                         </span>
                       </p>
+                      {result.paidAtPurchase > 0 && (
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                          قسط اول در لحظه خرید + {formatDigits(Math.max(0, input.installmentCount - 1), digits)} قسط ماهانه بعدی
+                        </p>
+                      )}
                       {input.method === 'qarz_11_1' && (
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
                           قسط کارمزد سال اول: {formatMoney(result.firstInstallment, unit, digits, true)}
@@ -863,7 +994,7 @@ export default function App() {
                         input.method === 'graduated_fixed' ||
                         input.method === 'equal_principal') && (
                         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-                          دامنه اقساط: از {formatMoney(result.minInstallment, unit, digits)} تا{' '}
+                          از {formatMoney(result.minInstallment, unit, digits)} تا{' '}
                           {formatMoney(result.maxInstallment, unit, digits)}
                         </p>
                       )}
@@ -871,15 +1002,11 @@ export default function App() {
 
                     <div className="sm:border-r sm:border-slate-100 dark:sm:border-slate-800 sm:pr-6">
                       <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                        {result.depositLockInfo
-                          ? 'نرخ واقعی وام با هزینه فرصت مسدودی (APR)'
-                          : result.totalHiddenAndScoreCost > 0
-                          ? 'نرخ واقعی معادل با امتیاز و هزینه‌ها (APR)'
-                          : 'نرخ واقعی سالانه (APR)'}
+                        نرخ واقعی سالانه (APR)
                       </p>
                       {result.hasNegativeCashFlowError ? (
                         <p className="text-lg font-bold text-rose-600 mt-2">
-                          هزینه‌ها از اصل وام بیشتر است!
+                          هزینه‌ها از اصل مبلغ بیشتر است!
                         </p>
                       ) : (
                         <>
@@ -893,44 +1020,60 @@ export default function App() {
                             {formatPercent(result.equivalentNominalAPR, digits, 2)}
                           </p>
                           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
-                            نرخ مؤثر مرکب (EAR):{' '}
-                            <strong className="text-slate-700 dark:text-slate-200">
-                              {formatPercent(result.effectiveAnnualRate, digits, 2)}
-                            </strong>
-                            {result.scoreRatePremium > 0.1 && (
-                              <span className="text-amber-700 dark:text-amber-400 mr-1.5">
-                                (+{formatPercent(result.scoreRatePremium, digits, 1)}{' '}
-                                {result.depositLockInfo ? 'اثر مسدودی' : 'اثر امتیاز/هزینه'})
-                              </span>
-                            )}
+                            {result.equivalentNominalAPR < 0.01 && result.totalCostOfBorrowing <= 1
+                              ? 'بدون سود و بدون کارمزد اضافی'
+                              : result.depositLockInfo
+                              ? `شامل اثر ${formatDigits(result.depositLockInfo.totalLockMonths, digits)} ماه مسدودی سپرده`
+                              : result.scoreRatePremium > 0.15
+                              ? `+${formatPercent(result.scoreRatePremium, digits, 1)} بیشتر از نرخ اسمی به خاطر کارمزد/امتیاز`
+                              : `نرخ مؤثر مرکب (EAR): ${formatPercent(result.effectiveAnnualRate, digits, 2)}`}
                           </p>
                         </>
                       )}
                     </div>
                   </div>
 
-                  {/* Secondary 4-column summary KPI strip */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-5 tabular-nums">
+                  {/* Compact 4-column summary strip */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-4 tabular-nums">
+                    {result.paidAtPurchase > 0 ? (
+                      <>
+                        <div>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">پرداخت زمان خرید</p>
+                          <p className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+                            {formatMoney(result.paidAtPurchase + result.otherUpfrontFees, unit, digits)}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">خالص اعتبار دریافتی</p>
+                          <p className="text-base font-bold text-teal-700 dark:text-teal-400 mt-0.5">
+                            {formatMoney(Math.max(0, result.netCashReceived), unit, digits)}
+                          </p>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">خالص دریافتی</p>
+                          <p className="text-base font-bold text-teal-700 dark:text-teal-400 mt-0.5">
+                            {formatMoney(Math.max(0, result.netCashReceived), unit, digits)}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">سود و کارمزد بانک</p>
+                          <p className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+                            {formatMoney(result.totalInterestBank, unit, digits)}
+                          </p>
+                        </div>
+                      </>
+                    )}
                     <div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">خالص دریافتی در دست</p>
-                      <p className="text-base font-bold text-teal-700 dark:text-teal-400 mt-0.5">
-                        {formatMoney(Math.max(0, result.netCashReceived), unit, digits)}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">کل هزینه وام (سود + امتیاز)</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">کل هزینه اضافه</p>
                       <p className="text-base font-bold text-rose-600 dark:text-rose-400 mt-0.5">
                         {formatMoney(result.totalCostOfBorrowing, unit, digits)}
                       </p>
                     </div>
                     <div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">سود و کارمزد بانک</p>
-                      <p className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
-                        {formatMoney(result.totalInterestBank, unit, digits)}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">هزینه به ازای ۱۰۰ م وام</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">هزینه به ازای ۱۰۰ م</p>
                       <p className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
                         {formatMoney(result.costPer100M, unit, digits)}
                       </p>
@@ -938,12 +1081,44 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Breakdown + Rate Comparison */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-                    <PaymentBreakdownBar result={result} unit={unit} digits={digits} />
+                {/* Compact Breakdown Bar */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+                  <PaymentBreakdownBar result={result} unit={unit} digits={digits} />
+                </div>
+
+                {/* Unified Tabbed Charts Card (less clutter, faster mobile scan) */}
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                      تحلیل تصویری
+                    </span>
+                    <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setChartView('rates')}
+                        className={`px-3 py-1 rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                          chartView === 'rates'
+                            ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        مقایسه نرخ‌ها
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setChartView('balance')}
+                        className={`px-3 py-1 rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                          chartView === 'balance'
+                            ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
+                            : 'text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        روند مانده بدهی
+                      </button>
+                    </div>
                   </div>
-                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+
+                  {chartView === 'rates' ? (
                     <RateComparisonChart
                       nominalRate={result.nominalRate}
                       bankOnlyAPR={result.bankOnlyAPR}
@@ -952,12 +1127,9 @@ export default function App() {
                       benchmarkRate={input.benchmarkRate}
                       digits={digits}
                     />
-                  </div>
-                </div>
-
-                {/* Balance & Paid Curve */}
-                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
-                  <BalanceCurveChart result={result} unit={unit} digits={digits} />
+                  ) : (
+                    <BalanceCurveChart result={result} unit={unit} digits={digits} />
+                  )}
                 </div>
               </div>
             </div>
