@@ -955,6 +955,56 @@ export default function App() {
               loanTitle={input.title}
             />
 
+            {/* Why VamSanj + Instant Web App Spotlight */}
+            <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-7 space-y-6 no-print">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5 pb-5 border-b border-slate-100 dark:border-slate-800">
+                <div className="space-y-1.5 max-w-2xl">
+                  <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-slate-50 [text-wrap:balance]">
+                    فراتر از یک ماشین‌حساب اقساط ساده؛ قبل از هر وام و خرید اقساطی، عدد واقعی را ببینید
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                    وام‌سنج مثل یک مشاور مالی دقیق در جیب شماست — رایگان، بدون تبلیغات مزاحم و قابل نصب به عنوان وب‌اپ، یعنی <strong className="text-slate-800 dark:text-slate-200">بدون نیاز به دانلود فایل نصبی</strong> و بدون اشغال حافظه گوشی.
+                  </p>
+                </div>
+                <PWAInstallButton variant="promo" />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                <div className="space-y-1">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    معادل‌سازی دقیق خرید امتیاز
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                    با محاسبه جریان نقدی واقعی (IRR) دقیقاً می‌فهمید وام ۴٪ با خرید امتیاز یا اوراق تسه معادل چند درصد سود بانکی است.
+                  </p>
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    کشف نرخ سود پنهان
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                    فقط مبلغ قسط و تعداد ماه را بدهید یا خرید نقدی و اقساطی را مقایسه کنید تا درصد واقعی پشت هر قرارداد رو شود.
+                  </p>
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    پوشش همه مدل‌های بانکی ایران
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                    از قرض‌الحسنه ۱۱+۱، رسالت و مهربانی تا پلکانی، دوره تنفس، خواب سپرده، مسدودی، تسویه زودهنگام و جدول اقساط شمسی.
+                  </p>
+                </div>
+                <div className="space-y-1">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    وب‌اپ فوری و کاملاً آفلاین
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                    بدون نصب از استور و بدون مصرف حافظه گوشی روی صفحه اصلی قرار می‌گیرد و حتی بدون اینترنت، سریع و خصوصی کار می‌کند.
+                  </p>
+                </div>
+              </div>
+            </section>
+
             {/* Crawlable FAQ matching FAQPage JSON-LD */}
             <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-4 no-print">
               <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
