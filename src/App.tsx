@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, Moon, RotateCcw, Sun } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  Calculator,
+  ChevronDown,
+  ChevronUp,
+  Moon,
+  Percent,
+  PiggyBank,
+  RotateCcw,
+  Scale,
+  Sun,
+} from 'lucide-react';
 import {
   CurrencyUnit,
   DigitMode,
@@ -31,18 +42,20 @@ import { ScoreEquivalenceTab } from './components/ScoreEquivalenceTab';
 import { ReverseSolverTab } from './components/ReverseSolverTab';
 import { DepositLoanTab } from './components/DepositLoanTab';
 import { ToolsAndCompareTab } from './components/ToolsAndCompareTab';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineBanner } from './components/OfflineBanner';
 
 type AppTab = 'calculator' | 'score' | 'reverse' | 'deposit' | 'compare';
 
 const STORAGE_SCENARIOS_KEY = 'vamsanj_scenarios_v1';
 const STORAGE_PREFS_KEY = 'vamsanj_prefs_v1';
 
-const NAV_ITEMS: { id: AppTab; label: string }[] = [
-  { id: 'calculator', label: 'ماشین‌حساب وام' },
-  { id: 'score', label: 'امتیاز و سود واقعی' },
-  { id: 'reverse', label: 'محاسبه معکوس' },
-  { id: 'deposit', label: 'خواب سپرده' },
-  { id: 'compare', label: 'مقایسه و ابزارها' },
+const NAV_ITEMS: { id: AppTab; label: string; shortLabel: string; icon: typeof Calculator }[] = [
+  { id: 'calculator', label: 'ماشین‌حساب وام', shortLabel: 'وام', icon: Calculator },
+  { id: 'score', label: 'امتیاز و سود واقعی', shortLabel: 'امتیاز', icon: Percent },
+  { id: 'reverse', label: 'محاسبه معکوس', shortLabel: 'معکوس', icon: ArrowLeftRight },
+  { id: 'deposit', label: 'خواب سپرده', shortLabel: 'سپرده', icon: PiggyBank },
+  { id: 'compare', label: 'مقایسه و ابزارها', shortLabel: 'مقایسه', icon: Scale },
 ];
 
 export default function App() {
@@ -199,8 +212,8 @@ export default function App() {
   return (
     <div className="min-h-screen flex flex-col bg-[#F6F8FA] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
       {/* Top Bar Contract: 3 clean zones separated by gap-8 */}
-      <header className="sticky top-0 z-30 bg-white/95 dark:bg-slate-950/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+      <header className="sticky top-0 z-30 safe-pt bg-white/95 dark:bg-slate-950/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-4 md:gap-8">
           {/* Zone 1: Single-element brand wordmark */}
           <button
             type="button"
@@ -210,7 +223,7 @@ export default function App() {
             وام‌سنج
           </button>
 
-          {/* Zone 2: 5 concise single-line nav links */}
+          {/* Zone 2: 5 concise single-line nav links (desktop) */}
           <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600 dark:text-slate-400">
             {NAV_ITEMS.map((item) => {
               const active = activeTab === item.id;
@@ -236,41 +249,18 @@ export default function App() {
             <button
               type="button"
               onClick={handleSaveScenario}
-              className="px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3.5 sm:px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[38px]"
             >
               ذخیره سناریو
             </button>
           </div>
         </div>
-
-        {/* Mobile navigation strip */}
-        <nav className="md:hidden border-t border-slate-100 dark:border-slate-800/80 overflow-x-auto clean-scroll">
-          <div className="flex items-center gap-4 px-4 h-10 text-xs font-medium min-w-max">
-            {NAV_ITEMS.map((item) => {
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  className={`py-1 whitespace-nowrap shrink-0 border-b-2 cursor-pointer ${
-                    active
-                      ? 'text-teal-700 dark:text-teal-400 border-teal-700 dark:border-teal-400 font-semibold'
-                      : 'text-slate-600 dark:text-slate-400 border-transparent'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              );
-            })}
-          </div>
-        </nav>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-3.5 sm:px-6 pt-5 pb-24 md:py-6 space-y-5 md:space-y-6">
         {/* Workspace Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-4 no-print">
+        <div className="flex flex-wrap items-center justify-between gap-3.5 md:gap-4 no-print">
           <div>
             <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-50 tracking-tight [text-wrap:balance]">
               {activeTab === 'calculator' && 'محاسبه دقیق اقساط وام و سود واقعی'}
@@ -356,6 +346,8 @@ export default function App() {
               {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
 
+            <PWAInstallButton />
+
             {activeTab === 'calculator' && (
               <button
                 type="button"
@@ -374,7 +366,7 @@ export default function App() {
 
         {/* Toast */}
         {toast && (
-          <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold shadow-lg no-print">
+          <div className="fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold shadow-lg no-print whitespace-nowrap">
             {toast}
           </div>
         )}
@@ -1034,7 +1026,7 @@ export default function App() {
       </main>
 
       {/* Clean Minimal Footer */}
-      <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 mt-10 no-print">
+      <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 mt-6 md:mt-10 pb-20 md:pb-0 no-print">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-5 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
           <span>
             وام‌سنج · محاسبات بر اساس فرمول‌های استاندارد بانک مرکزی و نرخ بازده داخلی واقعی (IRR) انجام می‌شود.
@@ -1042,6 +1034,39 @@ export default function App() {
           <span>تمامی محاسبات و سناریوهای ذخیره‌شده روی مرورگر خودتان نگهداری می‌شوند.</span>
         </div>
       </footer>
+
+      {/* Mobile Native Bottom Navigation Bar */}
+      <nav
+        aria-label="منوی موبایل"
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 safe-pb bg-white/95 dark:bg-slate-950/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 no-print"
+      >
+        <div className="grid grid-cols-5 h-[60px]">
+          {NAV_ITEMS.map((item) => {
+            const active = activeTab === item.id;
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(item.id);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors cursor-pointer min-h-[44px] ${
+                  active
+                    ? 'text-teal-700 dark:text-teal-400'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                <Icon className="h-[19px] w-[19px]" strokeWidth={active ? 2.3 : 1.8} />
+                <span className="leading-tight whitespace-nowrap">{item.shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      <OfflineBanner />
     </div>
   );
 }
