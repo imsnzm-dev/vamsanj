@@ -153,7 +153,7 @@ export const ScoreEquivalenceTab: React.FC<ScoreEquivalenceTabProps> = ({
                   key={mode.id}
                   type="button"
                   onClick={() => update({ scoreCostMode: mode.id })}
-                  className={`py-1.5 px-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`py-2 px-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[38px] ${
                     input.scoreCostMode === mode.id
                       ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'

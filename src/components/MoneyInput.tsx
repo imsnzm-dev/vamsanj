@@ -54,15 +54,15 @@ export const MoneyInput: React.FC<MoneyInputProps> = ({
 
   return (
     <div className="space-y-1.5">
-      <div className="flex items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
         <label
           htmlFor={id}
-          className="text-sm font-semibold text-slate-800 dark:text-slate-100"
+          className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100"
         >
           {label}
         </label>
         {hint && (
-          <span className="text-xs text-slate-500 dark:text-slate-400">{hint}</span>
+          <span className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">{hint}</span>
         )}
       </div>
 

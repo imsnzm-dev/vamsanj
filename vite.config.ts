@@ -12,13 +12,6 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'prompt',
-        includeAssets: [
-          'favicon.svg',
-          'apple-touch-icon.png',
-          'pwa-192x192.png',
-          'pwa-512x512.png',
-          'pwa-maskable-512x512.png',
-        ],
         manifest: {
           id: '/',
           name: 'وام‌سنج | محاسبه اقساط وام و سود واقعی',
@@ -56,6 +49,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          cleanupOutdatedCaches: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           globIgnores: ['**/google*.html', '**/robots.txt', '**/sitemap.xml'],
           navigateFallbackDenylist: [/^\/google.*\.html$/, /^\/robots\.txt$/, /^\/sitemap\.xml$/],

@@ -30,7 +30,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         <button
           type="button"
           onClick={handleClick}
-          className="inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-500 dark:hover:bg-teal-400 text-white dark:text-slate-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[44px]"
+          className="inline-flex items-center justify-center gap-2 w-full sm:w-auto px-5 py-3 text-sm font-bold rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-500 dark:hover:bg-teal-400 text-white dark:text-slate-950 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[44px]"
         >
           <Smartphone className="h-4 w-4 shrink-0" />
           <span>نصب وب‌اپ (بدون دانلود)</span>

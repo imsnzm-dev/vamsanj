@@ -100,7 +100,7 @@ export const ReverseSolverTab: React.FC<ReverseSolverTabProps> = ({ unit, digits
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 w-fit">
+      <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 max-w-full overflow-x-auto clean-scroll sm:w-fit">
         {(
           [
             { id: 'find_rate', label: 'کشف نرخ سود از قسط' },
@@ -113,7 +113,7 @@ export const ReverseSolverTab: React.FC<ReverseSolverTabProps> = ({ unit, digits
             key={tab.id}
             type="button"
             onClick={() => setSubMode(tab.id)}
-            className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`px-3.5 sm:px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[38px] ${
               subMode === tab.id
                 ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'

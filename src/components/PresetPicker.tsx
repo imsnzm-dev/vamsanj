@@ -39,7 +39,7 @@ export const PresetPicker: React.FC<PresetPickerProps> = ({
         <div
           role="tablist"
           aria-label="شاخه‌های اصلی تسهیلات"
-          className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 w-full sm:w-auto"
+          className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 w-full sm:w-auto sm:inline-flex overflow-x-auto clean-scroll"
         >
           {PRESET_CATEGORIES.map((cat) => {
             const selected = activeCategory === cat.id;
@@ -50,7 +50,7 @@ export const PresetPicker: React.FC<PresetPickerProps> = ({
                 type="button"
                 aria-selected={selected}
                 onClick={() => onSelectCategory(cat.id)}
-                className={`px-3 py-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer min-h-[38px] ${
+                className={`flex-1 sm:flex-initial px-2.5 sm:px-3.5 py-2 rounded-md text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px] ${
                   selected
                     ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -72,7 +72,7 @@ export const PresetPicker: React.FC<PresetPickerProps> = ({
               key={platform.id}
               type="button"
               onClick={() => onSelectPlatform(platform.id)}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[38px] border ${
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px] border ${
                 selected
                   ? 'border-teal-600 dark:border-teal-400 bg-teal-50/80 dark:bg-teal-950/40 text-teal-800 dark:text-teal-200'
                   : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600'
@@ -88,7 +88,7 @@ export const PresetPicker: React.FC<PresetPickerProps> = ({
       {activePlatform && (
         <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
           {activePlatform.variants.length > 1 && (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 overflow-x-auto pb-0.5 clean-scroll sm:flex-wrap">
               <span className="text-xs text-slate-500 dark:text-slate-400 shrink-0">
                 مدل طرح:
               </span>
@@ -99,7 +99,7 @@ export const PresetPicker: React.FC<PresetPickerProps> = ({
                     key={variant.id}
                     type="button"
                     onClick={() => onSelectPreset(variant, activePlatform.id, activeCategory)}
-                    className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 min-h-[36px] ${
                       selected
                         ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
                         : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700'

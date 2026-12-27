@@ -120,6 +120,10 @@ export default function App() {
     } else {
       root.classList.remove('dark');
     }
+    const themeColor = isDark ? '#0b1120' : '#0f766e';
+    document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((tag) => {
+      tag.content = themeColor;
+    });
     try {
       localStorage.setItem(STORAGE_PREFS_KEY, JSON.stringify({ unit, digits, isDark }));
     } catch {
@@ -257,7 +261,7 @@ export default function App() {
     input.method === 'annuity' || input.method === 'zero_fee';
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F6F8FA] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
+    <div className="min-h-dvh overflow-x-clip flex flex-col bg-[#F6F8FA] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
       {/* Top Bar Contract: 3 clean zones separated by gap-8 */}
       <header className="sticky top-0 z-30 safe-pt bg-white/95 dark:bg-slate-950/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-4 md:gap-8">
@@ -305,11 +309,11 @@ export default function App() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 max-w-[1280px] w-full mx-auto px-3.5 sm:px-6 pt-5 pb-24 md:py-6 space-y-5 md:space-y-6">
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-3.5 sm:px-6 pt-4 pb-24 md:py-6 space-y-4 md:space-y-6">
         {/* Workspace Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-3.5 md:gap-4 no-print">
-          <div>
-            <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-50 tracking-tight [text-wrap:balance]">
+        <div className="flex flex-wrap items-center justify-between gap-3 md:gap-4 no-print">
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-slate-50 tracking-tight [text-wrap:balance]">
               {activeTab === 'calculator' && 'محاسبه دقیق اقساط وام و سود واقعی'}
               {activeTab === 'score' && 'معادل‌سازی هزینه خرید امتیاز و اوراق'}
               {activeTab === 'reverse' && 'محاسبه معکوس و کشف نرخ سود پنهان'}
@@ -330,7 +334,7 @@ export default function App() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             {/* Unit toggle */}
             <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 text-xs font-semibold">
               <button
@@ -416,7 +420,7 @@ export default function App() {
 
         {/* Toast */}
         {toast && (
-          <div className="fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold shadow-lg no-print whitespace-nowrap">
+          <div className="fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-2rem)] text-center px-4 py-2.5 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold shadow-lg no-print">
             {toast}
           </div>
         )}
@@ -437,11 +441,11 @@ export default function App() {
             {/* Fintech Mode Toggle: Single vs Side-by-Side 2-Platform Comparison */}
             {isFintechFocused && (
               <div className="flex items-center justify-start no-print">
-                <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800 text-xs font-semibold">
+                <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800 max-w-full overflow-x-auto clean-scroll text-[11px] sm:text-xs font-semibold">
                   <button
                     type="button"
                     onClick={() => setComparePlatformsMode(false)}
-                    className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[36px] ${
                       !comparePlatformsMode
                         ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
                         : 'text-slate-600 dark:text-slate-400'
@@ -452,7 +456,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setComparePlatformsMode(true)}
-                    className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[36px] ${
                       comparePlatformsMode
                         ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
                         : 'text-slate-600 dark:text-slate-400'
@@ -772,7 +776,7 @@ export default function App() {
                             key={m.id}
                             type="button"
                             onClick={() => updateInput({ scoreCostMode: m.id })}
-                            className={`py-1.5 px-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                            className={`py-2 px-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[38px] ${
                               input.scoreCostMode === m.id
                                 ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
                                 : 'text-slate-600 dark:text-slate-400'
@@ -1167,15 +1171,15 @@ export default function App() {
 
                 {/* Unified Tabbed Charts Card (less clutter, faster mobile scan) */}
                 <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
                     <span className="text-sm font-bold text-slate-900 dark:text-slate-100">
                       تحلیل تصویری
                     </span>
-                    <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold">
+                    <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 max-w-full overflow-x-auto clean-scroll text-xs font-semibold">
                       <button
                         type="button"
                         onClick={() => setChartView('rates')}
-                        className={`px-3 py-1 rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                        className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[34px] ${
                           chartView === 'rates'
                             ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
                             : 'text-slate-600 dark:text-slate-400'
@@ -1186,7 +1190,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setChartView('balance')}
-                        className={`px-3 py-1 rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                        className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[34px] ${
                           chartView === 'balance'
                             ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
                             : 'text-slate-600 dark:text-slate-400'

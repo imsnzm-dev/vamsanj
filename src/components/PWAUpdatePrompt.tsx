@@ -153,7 +153,7 @@ export const PWAUpdatePrompt: React.FC = () => {
       <div
         role="status"
         aria-live="polite"
-        className="fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 z-50 inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-700 text-white text-xs font-semibold shadow-lg whitespace-nowrap no-print"
+        className="fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 z-50 inline-flex items-center justify-center gap-2 max-w-[calc(100vw-2rem)] px-4 py-2.5 rounded-lg bg-emerald-700 text-white text-xs font-semibold shadow-lg text-center no-print"
       >
         <CheckCircle2 className="h-4 w-4 shrink-0" />
         <span>وام‌سنج ذخیره شد و بدون اینترنت هم کار می‌کند</span>

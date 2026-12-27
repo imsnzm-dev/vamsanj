@@ -189,7 +189,7 @@ export const DepositLockControls: React.FC<DepositLockControlsProps> = ({
         <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 block">
           وضعیت پول مسدودی پس از دریافت وام
         </span>
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
+        <div className="flex items-center sm:grid sm:grid-cols-3 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 overflow-x-auto clean-scroll">
           {(
             [
               { id: 'none', label: 'آزاد می‌شود' },
@@ -201,7 +201,7 @@ export const DepositLockControls: React.FC<DepositLockControlsProps> = ({
               key={opt.id}
               type="button"
               onClick={() => onUpdate({ lockAfterMode: opt.id })}
-              className={`py-1.5 px-1.5 text-[11px] sm:text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`flex-1 sm:flex-initial py-2 px-2 text-[11px] sm:text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[38px] ${
                 input.lockAfterMode === opt.id
                   ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400'
