@@ -1,0 +1,1431 @@
+import { addMonthsToJalali, getTodayJalali } from './formatters';
+
+export type LoanMethod =
+  | 'annuity'          // روش جدید بانک مرکزی (سالواره / مرکب)
+  | 'simple'           // روش قدیم بانک مرکزی (سود ساده)
+  | 'qarz_11_1'        // قرض‌الحسنه سنتی (۱ قسط کارمزد اول هر سال + ۱۱ قسط اصل)
+  | 'qarz_spread'      // قرض‌الحسنه (تقسیط کارمزد سالانه در کل اقساط سال)
+  | 'qarz_upfront'     // قرض‌الحسنه (کسر کارمزد سال اول در ابتدا و بقیه سالانه)
+  | 'graduated_pct'    // پلکانی درصدی
+  | 'graduated_fixed'  // پلکانی مبلغی
+  | 'equal_principal'  // اصل ثابت (سود کاهنده)
+  | 'discount'         // سود یکجا / تنزیلی در ابتدا
+  | 'zero_fee';        // قرض‌الحسنه ۰٪ بدون کارمزد
+
+export type GraceMode =
+  | 'none'
+  | 'compound'       // سود تنفس به اصل اضافه می‌شود
+  | 'spread'         // سود تنفس روی اقساط بازپرداخت سرشکن می‌شود
+  | 'interest_only'; // پرداخت ماهانه فقط سود در دوره تنفس
+
+export type ScoreCostMode =
+  | 'amount'         // مبلغ ثابت
+  | 'percent'        // درصدی از کل وام
+  | 'units';         // تعداد برگ اوراق/امتیاز × قیمت هر برگ
+
+export interface LoanInput {
+  title?: string;
+  amount: number;              // تومان
+  annualRate: number;          // درصد سالانه (0 to 200)
+  installmentCount: number;    // تعداد اقساط
+  intervalMonths: number;      // فاصله بین هر قسط (ماه) - معمولاً 1
+  method: LoanMethod;
+
+  // پلکانی
+  stepValue: number;           // درصد افزایش (مثلا 10) یا مبلغ ثابت افزایش (تومان)
+  stepEveryInstallments: number; // هر چند قسط یک پله (معمولاً 12 قسط = سالانه)
+
+  // دوره تنفس / مشارکت مدنی
+  graceMonths: number;
+  graceMode: GraceMode;
+
+  // هزینه خرید امتیاز / اوراق (تسه)
+  scoreCostMode: ScoreCostMode;
+  scoreCostAmount: number;     // تومان
+  scoreCostPercent: number;    // درصد از اصل وام
+  scoreUnitCount: number;      // تعداد برگ اوراق یا امتیاز
+  scoreUnitPrice: number;      // قیمت هر برگ (تومان)
+
+  // هزینه‌های جانبی و سپرده مسدودی
+  upfrontFee: number;          // تشکیل پرونده، اعتبارسنجی، سفته، تمبر، ضامن
+  insuranceUpfront: number;    // بیمه عمر / تضمین یکجا
+  monthlyFee: number;          // کارمزد / بیمه / نگهداری حساب ماهانه
+  blockedPercent: number;      // درصد از خود وام که تا پایان مسدود می‌شود
+
+  // نرخ معیار برای مقایسه (سود سپرده یا تورم)
+  benchmarkRate: number;
+}
+
+export interface ScheduleRow {
+  index: number;             // شماره قسط (0 = دریافت وام، negative/grace label optional)
+  monthNumber: number;       // ماه از لحظه دریافت وام
+  jalaliYear: number;
+  jalaliMonth: number;
+  isGrace: boolean;
+  label: string;             // e.g. قسط عادی، قسط کارمزد سال اول، دوره تنفس
+  payment: number;           // مجموع پرداختی در این ماه
+  principal: number;         // سهم اصل
+  interest: number;          // سهم سود/کارمزد بانکی
+  fee: number;               // کارمزد/بیمه ماهانه جانبی
+  cumulativePaid: number;    // مجموع پرداختی اقساط تا این لحظه
+  remainingBalance: number;  // مانده اصل بدهی
+}
+
+export interface LoanResult {
+  schedule: ScheduleRow[];
+  firstInstallment: number;
+  regularInstallment: number;
+  maxInstallment: number;
+  minInstallment: number;
+  averageInstallment: number;
+
+  principal: number;
+  effectivePrincipalAfterGrace: number;
+  totalInterestBank: number;     // سود/کارمزد پرداختی به بانک
+  totalGraceInterest: number;    // سود دوره تنفس
+  scoreCost: number;             // هزینه خرید امتیاز / اوراق
+  otherUpfrontFees: number;      // تشکیل پرونده + بیمه یکجا
+  totalMonthlyFees: number;      // جمع هزینه‌های ماهانه
+  blockedAmount: number;         // مبلغ مسدودی از خود وام
+  totalHiddenAndScoreCost: number; // امتیاز + پرونده + بیمه یکجا + هزینه‌های ماهانه
+
+  netCashReceived: number;       // مبلغ خالصی که در لحظه صفر دستتان را می‌گیرد
+  totalPaidAll: number;          // کل پولی که از جیب شما خارج می‌شود (با احتساب آزادسازی مسدودی)
+  totalPaidInstallments: number; // جمع اقساط بانکی (بدون هزینه‌های اولیه)
+  totalCostOfBorrowing: number;  // کل هزینه وام = مجموع سود + کارمزد + امتیاز + هزینه‌ها
+  costPer100M: number;           // هزینه کل به ازای هر ۱۰۰ میلیون وام
+  costRatioPercent: number;      // نسبت کل هزینه به اصل وام (درصد)
+
+  // نرخ‌های سود کلیدی
+  nominalRate: number;           // نرخ اسمی واردشده
+  equivalentNominalAPR: number;  // معادل نرخ سود اسمی فرمول جدید بانک مرکزی (ماهانه × 12)
+  effectiveAnnualRate: number;   // نرخ سود مؤثر سالانه مرکب (EAR)
+  equivalentSimpleRate: number;  // نرخ سود ساده معادل (فرمول قدیم)
+  flatAnnualRate: number;        // نرخ فلت (کل هزینه / مبلغ خالص / سال‌ها)
+  bankOnlyAPR: number;           // نرخ واقعی فقط با لحاظ ساختار بانک (بدون خرید امتیاز)
+  scoreRatePremium: number;      // چند درصد به نرخ سود وام فقط به خاطر امتیاز/هزینه‌ها اضافه شده؟
+  monthlyIRR: number;            // نرخ داخلی ماهانه (درصد)
+
+  totalDurationMonths: number;
+  hasNegativeCashFlowError: boolean;
+}
+
+export interface LoanPreset {
+  id: string;
+  name: string;
+  bank: string;
+  summary: string;
+  config: Partial<LoanInput>;
+}
+
+export const LOAN_METHOD_LABELS: Record<LoanMethod, string> = {
+  annuity: 'روش جدید بانک مرکزی (اقساط مساوی / مرکب)',
+  simple: 'روش قدیم بانک مرکزی (سود ساده)',
+  qarz_11_1: 'قرض‌الحسنه سنتی (۱۱ قسط اصل + ۱ قسط کارمزد)',
+  qarz_spread: 'قرض‌الحسنه (تقسیط کارمزد در کل اقساط)',
+  qarz_upfront: 'قرض‌الحسنه (کسر کارمزد سال اول در ابتدا)',
+  graduated_pct: 'وام پلکانی (افزایش درصدی)',
+  graduated_fixed: 'وام پلکانی (افزایش مبلغی)',
+  equal_principal: 'اصل ثابت (سود کاهنده)',
+  discount: 'سود یکجا / تنزیلی (کسر سود در ابتدا)',
+  zero_fee: 'قرض‌الحسنه بدون کارمزد (۰٪)',
+};
+
+export const GRACE_MODE_LABELS: Record<GraceMode, string> = {
+  none: 'بدون تنفس',
+  compound: 'افزودن سود تنفس به اصل وام',
+  spread: 'سرشکن شدن سود تنفس در اقساط',
+  interest_only: 'پرداخت ماهانه فقط سود در دوره تنفس',
+};
+
+export const LOAN_PRESETS: LoanPreset[] = [
+  {
+    id: 'ezdevaj',
+    name: 'وام ازدواج',
+    bank: 'بانک مرکزی',
+    summary: '۳۰۰ میلیون · ۴٪ قرض‌الحسنه · ۱۰ ساله',
+    config: {
+      title: 'وام ازدواج',
+      amount: 300_000_000,
+      annualRate: 4,
+      installmentCount: 120,
+      intervalMonths: 1,
+      method: 'qarz_11_1',
+      graceMonths: 0,
+      graceMode: 'none',
+      scoreCostMode: 'amount',
+      scoreCostAmount: 0,
+      upfrontFee: 0,
+      insuranceUpfront: 0,
+      monthlyFee: 0,
+      blockedPercent: 0,
+    },
+  },
+  {
+    id: 'mehrabani',
+    name: 'مهربانی ملی (با امتیاز)',
+    bank: 'بانک ملی',
+    summary: '۳۰۰ میلیون · ۴٪ · ۱۸ ماهه · هزینه امتیاز مثال',
+    config: {
+      title: 'طرح مهربانی ملی (با خرید امتیاز)',
+      amount: 300_000_000,
+      annualRate: 4,
+      installmentCount: 18,
+      intervalMonths: 1,
+      method: 'qarz_spread',
+      graceMonths: 0,
+      graceMode: 'none',
+      scoreCostMode: 'percent',
+      scoreCostPercent: 25,
+      scoreCostAmount: 75_000_000,
+      upfrontFee: 1_500_000,
+      insuranceUpfront: 0,
+      monthlyFee: 0,
+      blockedPercent: 0,
+    },
+  },
+  {
+    id: 'resalat',
+    name: 'قرض‌الحسنه رسالت',
+    bank: 'بانک رسالت',
+    summary: '۲۰۰ میلیون · ۲٪ · ۲۴ ماهه · خرید امتیاز',
+    config: {
+      title: 'قرض‌الحسنه رسالت (با خرید امتیاز)',
+      amount: 200_000_000,
+      annualRate: 2,
+      installmentCount: 24,
+      intervalMonths: 1,
+      method: 'qarz_spread',
+      graceMonths: 0,
+      graceMode: 'none',
+      scoreCostMode: 'percent',
+      scoreCostPercent: 20,
+      scoreCostAmount: 40_000_000,
+      upfrontFee: 800_000,
+      insuranceUpfront: 0,
+      monthlyFee: 0,
+      blockedPercent: 0,
+    },
+  },
+  {
+    id: 'farzand',
+    name: 'وام فرزندآوری',
+    bank: 'بانک مرکزی',
+    summary: '۸۰ میلیون · ۴٪ · ۴۸ ماهه',
+    config: {
+      title: 'وام فرزندآوری',
+      amount: 80_000_000,
+      annualRate: 4,
+      installmentCount: 48,
+      intervalMonths: 1,
+      method: 'qarz_11_1',
+      graceMonths: 0,
+      graceMode: 'none',
+      scoreCostMode: 'amount',
+      scoreCostAmount: 0,
+      upfrontFee: 0,
+      insuranceUpfront: 0,
+      monthlyFee: 0,
+      blockedPercent: 0,
+    },
+  },
+  {
+    id: 'maskan_oragh',
+    name: 'خرید مسکن (اوراق تسه)',
+    bank: 'بانک مسکن',
+    summary: '۴۸۰ میلیون · ۲۲.۵٪ · ۱۲ ساله · خرید اوراق',
+    config: {
+      title: 'وام خرید مسکن با اوراق تسه',
+      amount: 480_000_000,
+      annualRate: 22.5,
+      installmentCount: 144,
+      intervalMonths: 1,
+      method: 'annuity',
+      graceMonths: 0,
+      graceMode: 'none',
+      scoreCostMode: 'units',
+      scoreUnitCount: 960,
+      scoreUnitPrice: 120_000,
+      upfrontFee: 2_500_000,
+      insuranceUpfront: 0,
+      monthlyFee: 0,
+      blockedPercent: 0,
+    },
+  },
+  {
+    id: 'mehr_iran',
+    name: 'طرح مهر ایران',
+    bank: 'مهر ایران',
+    summary: '۲۵۰ میلیون · ۴٪ · ۳۶ ماهه',
+    config: {
+      title: 'قرض‌الحسنه مهر ایران',
+      amount: 250_000_000,
+      annualRate: 4,
+      installmentCount: 36,
+      intervalMonths: 1,
+      method: 'qarz_11_1',
+      graceMonths: 0,
+      graceMode: 'none',
+      scoreCostMode: 'amount',
+      scoreCostAmount: 0,
+      upfrontFee: 500_000,
+      insuranceUpfront: 0,
+      monthlyFee: 0,
+      blockedPercent: 0,
+    },
+  },
+  {
+    id: 'standard_23',
+    name: 'تسهیلات مرابحه ۲۳٪',
+    bank: 'بانک‌های تجاری',
+    summary: '۵۰۰ میلیون · ۲۳٪ · ۳۶ ماهه · فرمول جدید',
+    config: {
+      title: 'تسهیلات مرابحه ۲۳٪',
+      amount: 500_000_000,
+      annualRate: 23,
+      installmentCount: 36,
+      intervalMonths: 1,
+      method: 'annuity',
+      graceMonths: 0,
+      graceMode: 'none',
+      scoreCostMode: 'amount',
+      scoreCostAmount: 0,
+      upfrontFee: 1_500_000,
+      insuranceUpfront: 0,
+      monthlyFee: 0,
+      blockedPercent: 0,
+    },
+  },
+  {
+    id: 'graduated_grace',
+    name: 'مشارکت مدنی + تنفس و پلکانی',
+    bank: 'تولیدی / مسکن',
+    summary: '۵۰۰ میلیون · ۲۳٪ · ۶ ماه تنفس · پلکانی ۱۰٪',
+    config: {
+      title: 'مشارکت مدنی با تنفس و بازپرداخت پلکانی',
+      amount: 500_000_000,
+      annualRate: 23,
+      installmentCount: 48,
+      intervalMonths: 1,
+      method: 'graduated_pct',
+      stepValue: 10,
+      stepEveryInstallments: 12,
+      graceMonths: 6,
+      graceMode: 'compound',
+      scoreCostMode: 'amount',
+      scoreCostAmount: 0,
+      upfrontFee: 2_000_000,
+      insuranceUpfront: 0,
+      monthlyFee: 0,
+      blockedPercent: 0,
+    },
+  },
+];
+
+export const DEFAULT_LOAN_INPUT: LoanInput = {
+  title: 'محاسبه وام',
+  amount: 300_000_000,
+  annualRate: 4,
+  installmentCount: 24,
+  intervalMonths: 1,
+  method: 'qarz_spread',
+  stepValue: 10,
+  stepEveryInstallments: 12,
+  graceMonths: 0,
+  graceMode: 'none',
+  scoreCostMode: 'amount',
+  scoreCostAmount: 0,
+  scoreCostPercent: 20,
+  scoreUnitCount: 500,
+  scoreUnitPrice: 120_000,
+  upfrontFee: 0,
+  insuranceUpfront: 0,
+  monthlyFee: 0,
+  blockedPercent: 0,
+  benchmarkRate: 23,
+};
+
+export function resolveScoreCost(input: LoanInput): number {
+  if (input.scoreCostMode === 'percent') {
+    return Math.max(0, (input.amount * input.scoreCostPercent) / 100);
+  }
+  if (input.scoreCostMode === 'units') {
+    return Math.max(0, input.scoreUnitCount * input.scoreUnitPrice);
+  }
+  return Math.max(0, input.scoreCostAmount);
+}
+
+/**
+ * Standard annuity payment formula
+ */
+export function calcAnnuityPayment(principal: number, periodicRate: number, n: number): number {
+  if (n <= 0) return 0;
+  if (Math.abs(periodicRate) < 1e-12) return principal / n;
+  const factor = Math.pow(1 + periodicRate, n);
+  return (principal * periodicRate * factor) / (factor - 1);
+}
+
+/**
+ * Exact monthly IRR solver for arbitrary cash flow vector (indexed by month 0..T).
+ * Positive value = cash received by borrower; Negative value = cash paid by borrower.
+ * Uses robust bracketed bisection with Newton refinement.
+ */
+export function solveMonthlyIRR(cashFlowsByMonth: number[]): number {
+  // Trim trailing zeros
+  let lastIdx = cashFlowsByMonth.length - 1;
+  while (lastIdx > 0 && Math.abs(cashFlowsByMonth[lastIdx]) < 1e-6) {
+    lastIdx--;
+  }
+  if (lastIdx <= 0) return 0;
+
+  let hasPos = false;
+  let hasNeg = false;
+  for (let i = 0; i <= lastIdx; i++) {
+    if (cashFlowsByMonth[i] > 1e-6) hasPos = true;
+    if (cashFlowsByMonth[i] < -1e-6) hasNeg = true;
+  }
+  if (!hasPos || !hasNeg) return 0;
+
+  const npv = (r: number): number => {
+    let total = 0;
+    const onePlusR = 1 + r;
+    if (onePlusR <= 0) return Infinity;
+    let denom = 1;
+    for (let t = 0; t <= lastIdx; t++) {
+      const cf = cashFlowsByMonth[t];
+      if (cf !== 0) {
+        total += cf / denom;
+      }
+      denom *= onePlusR;
+      if (!Number.isFinite(denom) || denom > 1e300) break;
+    }
+    return total;
+  };
+
+  // Search for sign change between -0.5 and 5.0 monthly rate
+  let low = -0.2;
+  let high = 0.05;
+  let fLow = npv(low);
+  let fHigh = npv(high);
+
+  // Expand high bracket up to 500% monthly (astronomical loans)
+  while (fLow * fHigh > 0 && high < 5.0) {
+    high *= 1.8;
+    fHigh = npv(high);
+  }
+  // If still same sign, try smaller low
+  if (fLow * fHigh > 0) {
+    low = -0.9;
+    fLow = npv(low);
+  }
+  if (fLow * fHigh > 0) {
+    return 0;
+  }
+
+  // Bisection to high precision (1e-11)
+  for (let iter = 0; iter < 120; iter++) {
+    const mid = (low + high) / 2;
+    const fMid = npv(mid);
+    if (Math.abs(fMid) < 1e-9 || Math.abs(high - low) < 1e-11) {
+      return mid;
+    }
+    if (fLow * fMid <= 0) {
+      high = mid;
+      fHigh = fMid;
+    } else {
+      low = mid;
+      fLow = fMid;
+    }
+  }
+  return (low + high) / 2;
+}
+
+/**
+ * Solves initial payment A1 for a graduated payment loan so ending balance = 0.
+ */
+function solveGraduatedFirstPayment(
+  principal: number,
+  periodicRate: number,
+  n: number,
+  stepValue: number,
+  stepEvery: number,
+  mode: 'pct' | 'fixed'
+): number {
+  if (n <= 0) return 0;
+  const stepLen = Math.max(1, stepEvery);
+
+  const endingBalance = (a1: number): number => {
+    let bal = principal;
+    let pmt = a1;
+    for (let i = 1; i <= n; i++) {
+      const stepIdx = Math.floor((i - 1) / stepLen);
+      if (mode === 'pct') {
+        pmt = a1 * Math.pow(1 + stepValue / 100, stepIdx);
+      } else {
+        pmt = Math.max(0, a1 + stepValue * stepIdx);
+      }
+      const interest = bal * periodicRate;
+      bal = bal + interest - pmt;
+    }
+    return bal;
+  };
+
+  let low = 0;
+  let high = Math.max(principal * 2, calcAnnuityPayment(principal, periodicRate, n) * 5 + 1000);
+  while (endingBalance(high) > 0 && high < principal * 100) {
+    high *= 2;
+  }
+
+  for (let iter = 0; iter < 100; iter++) {
+    const mid = (low + high) / 2;
+    const eb = endingBalance(mid);
+    if (Math.abs(eb) < 1e-4) return mid;
+    if (eb > 0) {
+      low = mid;
+    } else {
+      high = mid;
+    }
+  }
+  return (low + high) / 2;
+}
+
+/**
+ * Main comprehensive loan calculation engine
+ */
+export function calculateLoan(input: LoanInput): LoanResult {
+  const P = Math.max(0, input.amount);
+  const R = input.method === 'zero_fee' ? 0 : Math.max(0, input.annualRate);
+  const n = Math.max(1, Math.min(600, Math.round(input.installmentCount)));
+  const k = Math.max(1, Math.min(24, Math.round(input.intervalMonths)));
+  const graceMonths = input.graceMode === 'none' ? 0 : Math.max(0, Math.min(60, Math.round(input.graceMonths)));
+  const periodicRate = (R / 1200) * k;
+  const monthlyRate = R / 1200;
+
+  const scoreCost = resolveScoreCost(input);
+  const otherUpfrontFees = Math.max(0, input.upfrontFee) + Math.max(0, input.insuranceUpfront);
+  const blockedAmount = Math.max(0, (P * Math.min(99, Math.max(0, input.blockedPercent))) / 100);
+  const monthlyFeePerInstallment = Math.max(0, input.monthlyFee);
+
+  const [todayY, todayM] = getTodayJalali();
+  const schedule: ScheduleRow[] = [];
+
+  // Track grace period
+  let effectivePrincipal = P;
+  let totalGraceInterest = 0;
+  let spreadGracePerInstallment = 0;
+
+  if (graceMonths > 0) {
+    if (input.graceMode === 'compound') {
+      // Bank central compound interest during grace period
+      let bal = P;
+      for (let gm = 1; gm <= graceMonths; gm++) {
+        const gInt = bal * monthlyRate;
+        bal += gInt;
+        totalGraceInterest += gInt;
+        const [jy, jm] = addMonthsToJalali(todayY, todayM, gm);
+        schedule.push({
+          index: 0,
+          monthNumber: gm,
+          jalaliYear: jy,
+          jalaliMonth: jm,
+          isGrace: true,
+          label: `دوره تنفس (ماه ${gm})`,
+          payment: 0,
+          principal: 0,
+          interest: gInt,
+          fee: 0,
+          cumulativePaid: 0,
+          remainingBalance: bal,
+        });
+      }
+      effectivePrincipal = bal;
+    } else if (input.graceMode === 'spread') {
+      totalGraceInterest = P * monthlyRate * graceMonths;
+      spreadGracePerInstallment = totalGraceInterest / n;
+      for (let gm = 1; gm <= graceMonths; gm++) {
+        const [jy, jm] = addMonthsToJalali(todayY, todayM, gm);
+        schedule.push({
+          index: 0,
+          monthNumber: gm,
+          jalaliYear: jy,
+          jalaliMonth: jm,
+          isGrace: true,
+          label: `دوره تنفس (ماه ${gm})`,
+          payment: 0,
+          principal: 0,
+          interest: 0,
+          fee: 0,
+          cumulativePaid: 0,
+          remainingBalance: P,
+        });
+      }
+    } else if (input.graceMode === 'interest_only') {
+      const gInt = P * monthlyRate;
+      totalGraceInterest = gInt * graceMonths;
+      for (let gm = 1; gm <= graceMonths; gm++) {
+        const [jy, jm] = addMonthsToJalali(todayY, todayM, gm);
+        schedule.push({
+          index: 0,
+          monthNumber: gm,
+          jalaliYear: jy,
+          jalaliMonth: jm,
+          isGrace: true,
+          label: `تنفس — پرداخت سود (ماه ${gm})`,
+          payment: gInt + monthlyFeePerInstallment,
+          principal: 0,
+          interest: gInt,
+          fee: monthlyFeePerInstallment,
+          cumulativePaid: (gInt + monthlyFeePerInstallment) * gm,
+          remainingBalance: P,
+        });
+      }
+    }
+  }
+
+  let upfrontQarzCommission = 0;
+  let discountUpfrontInterest = 0;
+  let cumulativePaid = schedule.length > 0 ? schedule[schedule.length - 1].cumulativePaid : 0;
+  let remaining = effectivePrincipal;
+  let totalInterestBank = totalGraceInterest;
+  let totalMonthlyFees = input.graceMode === 'interest_only' ? monthlyFeePerInstallment * graceMonths : 0;
+
+  const repaymentPayments: number[] = [];
+
+  if (input.method === 'annuity' || input.method === 'zero_fee') {
+    const basePmt =
+      input.method === 'zero_fee'
+        ? effectivePrincipal / n
+        : calcAnnuityPayment(effectivePrincipal, periodicRate, n);
+    for (let i = 1; i <= n; i++) {
+      const monthNum = graceMonths + i * k;
+      const [jy, jm] = addMonthsToJalali(todayY, todayM, monthNum);
+      const interest = input.method === 'zero_fee' ? 0 : remaining * periodicRate;
+      let principalSlice = basePmt - interest;
+      if (i === n) principalSlice = remaining;
+      const pmtTotal = principalSlice + interest + spreadGracePerInstallment + monthlyFeePerInstallment;
+      remaining = Math.max(0, remaining - principalSlice);
+      cumulativePaid += pmtTotal;
+      totalInterestBank += interest;
+      totalMonthlyFees += monthlyFeePerInstallment;
+      repaymentPayments.push(pmtTotal);
+
+      schedule.push({
+        index: i,
+        monthNumber: monthNum,
+        jalaliYear: jy,
+        jalaliMonth: jm,
+        isGrace: false,
+        label: 'قسط عادی',
+        payment: pmtTotal,
+        principal: principalSlice,
+        interest: interest + spreadGracePerInstallment,
+        fee: monthlyFeePerInstallment,
+        cumulativePaid,
+        remainingBalance: remaining,
+      });
+    }
+  } else if (input.method === 'simple') {
+    // Traditional CBI simple interest formula: P * R * (n*k + k) / 2400
+    const simpleInterest = (effectivePrincipal * R * (n * k + k)) / 2400;
+    const principalSlice = effectivePrincipal / n;
+    const interestSlice = simpleInterest / n;
+    for (let i = 1; i <= n; i++) {
+      const monthNum = graceMonths + i * k;
+      const [jy, jm] = addMonthsToJalali(todayY, todayM, monthNum);
+      const pSlice = i === n ? remaining : principalSlice;
+      const pmtTotal = pSlice + interestSlice + spreadGracePerInstallment + monthlyFeePerInstallment;
+      remaining = Math.max(0, remaining - pSlice);
+      cumulativePaid += pmtTotal;
+      totalInterestBank += interestSlice;
+      totalMonthlyFees += monthlyFeePerInstallment;
+      repaymentPayments.push(pmtTotal);
+
+      schedule.push({
+        index: i,
+        monthNumber: monthNum,
+        jalaliYear: jy,
+        jalaliMonth: jm,
+        isGrace: false,
+        label: 'قسط ساده (روش قدیم)',
+        payment: pmtTotal,
+        principal: pSlice,
+        interest: interestSlice + spreadGracePerInstallment,
+        fee: monthlyFeePerInstallment,
+        cumulativePaid,
+        remainingBalance: remaining,
+      });
+    }
+  } else if (input.method === 'qarz_11_1') {
+    // Exact Iranian CBI Qarz-ul-Hasaneh rule:
+    // Each 12-month cycle: month 1 pays annual commission on opening balance of that year;
+    // remaining months (11 in full year, or remaining - 1 in partial final year) repay principal.
+    const totalMonths = n * k;
+    const fullYears = Math.floor(n / 12);
+    const remInstallments = n % 12;
+    const principalMonthsCount =
+      fullYears * 11 + (remInstallments > 1 ? remInstallments - 1 : 0);
+    const fixedPrincipalSlice =
+      principalMonthsCount > 0 ? effectivePrincipal / principalMonthsCount : effectivePrincipal;
+
+    let idx = 1;
+    let yearIdx = 1;
+    while (idx <= n) {
+      const monthsInThisCycle = Math.min(12, n - idx + 1);
+      const isCommissionFirst = monthsInThisCycle >= 2 || n === 1;
+      const cycleMonthsDuration = monthsInThisCycle * k;
+      const annualComm = (remaining * R * cycleMonthsDuration) / 1200;
+
+      if (isCommissionFirst && totalMonths >= 1) {
+        const monthNum = graceMonths + idx * k;
+        const [jy, jm] = addMonthsToJalali(todayY, todayM, monthNum);
+        const pmtTotal = annualComm + spreadGracePerInstallment + monthlyFeePerInstallment;
+        cumulativePaid += pmtTotal;
+        totalInterestBank += annualComm;
+        totalMonthlyFees += monthlyFeePerInstallment;
+        repaymentPayments.push(pmtTotal);
+
+        schedule.push({
+          index: idx,
+          monthNumber: monthNum,
+          jalaliYear: jy,
+          jalaliMonth: jm,
+          isGrace: false,
+          label: `کارمزد سال ${yearIdx}`,
+          payment: pmtTotal,
+          principal: 0,
+          interest: annualComm + spreadGracePerInstallment,
+          fee: monthlyFeePerInstallment,
+          cumulativePaid,
+          remainingBalance: remaining,
+        });
+        idx++;
+      }
+
+      const startPrincipalIdx = isCommissionFirst ? 1 : 0;
+      for (let j = startPrincipalIdx; j < monthsInThisCycle && idx <= n; j++) {
+        const monthNum = graceMonths + idx * k;
+        const [jy, jm] = addMonthsToJalali(todayY, todayM, monthNum);
+        const pSlice = idx === n ? remaining : Math.min(remaining, fixedPrincipalSlice);
+        const pmtTotal = pSlice + spreadGracePerInstallment + monthlyFeePerInstallment;
+        remaining = Math.max(0, remaining - pSlice);
+        cumulativePaid += pmtTotal;
+        totalMonthlyFees += monthlyFeePerInstallment;
+        repaymentPayments.push(pmtTotal);
+
+        schedule.push({
+          index: idx,
+          monthNumber: monthNum,
+          jalaliYear: jy,
+          jalaliMonth: jm,
+          isGrace: false,
+          label: `اصل وام (سال ${yearIdx})`,
+          payment: pmtTotal,
+          principal: pSlice,
+          interest: spreadGracePerInstallment,
+          fee: monthlyFeePerInstallment,
+          cumulativePaid,
+          remainingBalance: remaining,
+        });
+        idx++;
+      }
+      yearIdx++;
+    }
+  } else if (input.method === 'qarz_spread') {
+    // Annual commission calculated on opening balance of each year, spread evenly across that year's installments
+    const equalPrincipal = effectivePrincipal / n;
+    let idx = 1;
+    let yearIdx = 1;
+    while (idx <= n) {
+      const countInYear = Math.min(12, n - idx + 1);
+      const yearDurationMonths = countInYear * k;
+      const yearComm = (remaining * R * yearDurationMonths) / 1200;
+      const commPerInst = yearComm / countInYear;
+
+      for (let j = 0; j < countInYear && idx <= n; j++) {
+        const monthNum = graceMonths + idx * k;
+        const [jy, jm] = addMonthsToJalali(todayY, todayM, monthNum);
+        const pSlice = idx === n ? remaining : equalPrincipal;
+        const pmtTotal = pSlice + commPerInst + spreadGracePerInstallment + monthlyFeePerInstallment;
+        remaining = Math.max(0, remaining - pSlice);
+        cumulativePaid += pmtTotal;
+        totalInterestBank += commPerInst;
+        totalMonthlyFees += monthlyFeePerInstallment;
+        repaymentPayments.push(pmtTotal);
+
+        schedule.push({
+          index: idx,
+          monthNumber: monthNum,
+          jalaliYear: jy,
+          jalaliMonth: jm,
+          isGrace: false,
+          label: `قسط سال ${yearIdx}`,
+          payment: pmtTotal,
+          principal: pSlice,
+          interest: commPerInst + spreadGracePerInstallment,
+          fee: monthlyFeePerInstallment,
+          cumulativePaid,
+          remainingBalance: remaining,
+        });
+        idx++;
+      }
+      yearIdx++;
+    }
+  } else if (input.method === 'qarz_upfront') {
+    // Year 1 commission deducted upfront at t=0; subsequent years' commission paid on 1st month of each year
+    const equalPrincipal = effectivePrincipal / n;
+    let idx = 1;
+    let yearIdx = 1;
+    while (idx <= n) {
+      const countInYear = Math.min(12, n - idx + 1);
+      const yearDurationMonths = countInYear * k;
+      const yearComm = (remaining * R * yearDurationMonths) / 1200;
+
+      if (yearIdx === 1) {
+        upfrontQarzCommission = yearComm;
+        totalInterestBank += yearComm;
+      }
+
+      for (let j = 0; j < countInYear && idx <= n; j++) {
+        const monthNum = graceMonths + idx * k;
+        const [jy, jm] = addMonthsToJalali(todayY, todayM, monthNum);
+        const pSlice = idx === n ? remaining : equalPrincipal;
+        const commThisMonth = yearIdx > 1 && j === 0 ? yearComm : 0;
+        const pmtTotal = pSlice + commThisMonth + spreadGracePerInstallment + monthlyFeePerInstallment;
+        remaining = Math.max(0, remaining - pSlice);
+        cumulativePaid += pmtTotal;
+        if (commThisMonth > 0) totalInterestBank += commThisMonth;
+        totalMonthlyFees += monthlyFeePerInstallment;
+        repaymentPayments.push(pmtTotal);
+
+        schedule.push({
+          index: idx,
+          monthNumber: monthNum,
+          jalaliYear: jy,
+          jalaliMonth: jm,
+          isGrace: false,
+          label: commThisMonth > 0 ? `قسط + کارمزد سال ${yearIdx}` : `قسط اصل (سال ${yearIdx})`,
+          payment: pmtTotal,
+          principal: pSlice,
+          interest: commThisMonth + spreadGracePerInstallment,
+          fee: monthlyFeePerInstallment,
+          cumulativePaid,
+          remainingBalance: remaining,
+        });
+        idx++;
+      }
+      yearIdx++;
+    }
+  } else if (input.method === 'graduated_pct' || input.method === 'graduated_fixed') {
+    const stepMode = input.method === 'graduated_pct' ? 'pct' : 'fixed';
+    const stepEvery = Math.max(1, Math.round(input.stepEveryInstallments || 12));
+    const a1 = solveGraduatedFirstPayment(
+      effectivePrincipal,
+      periodicRate,
+      n,
+      input.stepValue,
+      stepEvery,
+      stepMode
+    );
+
+    for (let i = 1; i <= n; i++) {
+      const monthNum = graceMonths + i * k;
+      const [jy, jm] = addMonthsToJalali(todayY, todayM, monthNum);
+      const stepIdx = Math.floor((i - 1) / stepEvery);
+      const scheduledBase =
+        stepMode === 'pct'
+          ? a1 * Math.pow(1 + input.stepValue / 100, stepIdx)
+          : Math.max(0, a1 + input.stepValue * stepIdx);
+      const interest = remaining * periodicRate;
+      const pSlice = i === n ? remaining : scheduledBase - interest;
+      const pmtTotal = pSlice + interest + spreadGracePerInstallment + monthlyFeePerInstallment;
+      remaining = Math.max(0, remaining - pSlice);
+      cumulativePaid += pmtTotal;
+      totalInterestBank += interest;
+      totalMonthlyFees += monthlyFeePerInstallment;
+      repaymentPayments.push(pmtTotal);
+
+      schedule.push({
+        index: i,
+        monthNumber: monthNum,
+        jalaliYear: jy,
+        jalaliMonth: jm,
+        isGrace: false,
+        label: `پله ${stepIdx + 1}`,
+        payment: pmtTotal,
+        principal: pSlice,
+        interest: interest + spreadGracePerInstallment,
+        fee: monthlyFeePerInstallment,
+        cumulativePaid,
+        remainingBalance: remaining,
+      });
+    }
+  } else if (input.method === 'equal_principal') {
+    const principalSlice = effectivePrincipal / n;
+    for (let i = 1; i <= n; i++) {
+      const monthNum = graceMonths + i * k;
+      const [jy, jm] = addMonthsToJalali(todayY, todayM, monthNum);
+      const interest = remaining * periodicRate;
+      const pSlice = i === n ? remaining : principalSlice;
+      const pmtTotal = pSlice + interest + spreadGracePerInstallment + monthlyFeePerInstallment;
+      remaining = Math.max(0, remaining - pSlice);
+      cumulativePaid += pmtTotal;
+      totalInterestBank += interest;
+      totalMonthlyFees += monthlyFeePerInstallment;
+      repaymentPayments.push(pmtTotal);
+
+      schedule.push({
+        index: i,
+        monthNumber: monthNum,
+        jalaliYear: jy,
+        jalaliMonth: jm,
+        isGrace: false,
+        label: 'اصل ثابت',
+        payment: pmtTotal,
+        principal: pSlice,
+        interest: interest + spreadGracePerInstallment,
+        fee: monthlyFeePerInstallment,
+        cumulativePaid,
+        remainingBalance: remaining,
+      });
+    }
+  } else if (input.method === 'discount') {
+    // Advance/discount interest deducted upfront at t=0
+    discountUpfrontInterest = (effectivePrincipal * R * (n * k + k)) / 2400;
+    const principalSlice = effectivePrincipal / n;
+    totalInterestBank += discountUpfrontInterest;
+    for (let i = 1; i <= n; i++) {
+      const monthNum = graceMonths + i * k;
+      const [jy, jm] = addMonthsToJalali(todayY, todayM, monthNum);
+      const pSlice = i === n ? remaining : principalSlice;
+      const pmtTotal = pSlice + spreadGracePerInstallment + monthlyFeePerInstallment;
+      remaining = Math.max(0, remaining - pSlice);
+      cumulativePaid += pmtTotal;
+      totalMonthlyFees += monthlyFeePerInstallment;
+      repaymentPayments.push(pmtTotal);
+
+      schedule.push({
+        index: i,
+        monthNumber: monthNum,
+        jalaliYear: jy,
+        jalaliMonth: jm,
+        isGrace: false,
+        label: 'بازپرداخت اصل (سود کسرشده)',
+        payment: pmtTotal,
+        principal: pSlice,
+        interest: spreadGracePerInstallment,
+        fee: monthlyFeePerInstallment,
+        cumulativePaid,
+        remainingBalance: remaining,
+      });
+    }
+  }
+
+  const totalDurationMonths = graceMonths + n * k;
+  const upfrontTotal = scoreCost + otherUpfrontFees + upfrontQarzCommission + discountUpfrontInterest;
+  const netCashReceived = P - upfrontTotal - blockedAmount;
+  const hasNegativeCashFlowError = netCashReceived <= 0;
+
+  // Build exact monthly cash flow array for ALL costs (with score/fees/blocked deposit)
+  const cfAll = new Array<number>(totalDurationMonths + 1).fill(0);
+  cfAll[0] = netCashReceived;
+  for (const row of schedule) {
+    if (row.monthNumber >= 0 && row.monthNumber <= totalDurationMonths) {
+      cfAll[row.monthNumber] -= row.payment;
+    }
+  }
+  // Blocked deposit returns to borrower at the end of loan
+  cfAll[totalDurationMonths] += blockedAmount;
+
+  // Build cash flow array for bank structure ONLY (no score purchase, no extra fees)
+  const cfBankOnly = new Array<number>(totalDurationMonths + 1).fill(0);
+  cfBankOnly[0] = P - upfrontQarzCommission - discountUpfrontInterest;
+  for (const row of schedule) {
+    if (row.monthNumber >= 0 && row.monthNumber <= totalDurationMonths) {
+      cfBankOnly[row.monthNumber] -= row.payment - row.fee;
+    }
+  }
+
+  const monthlyIRR = hasNegativeCashFlowError ? 0 : solveMonthlyIRR(cfAll);
+  const bankOnlyMonthlyIRR = solveMonthlyIRR(cfBankOnly);
+
+  const equivalentNominalAPR = monthlyIRR * 12 * 100;
+  const effectiveAnnualRate = (Math.pow(1 + monthlyIRR, 12) - 1) * 100;
+  const bankOnlyAPR = bankOnlyMonthlyIRR * 12 * 100;
+
+  const totalPaidInstallments = schedule.reduce((acc, r) => acc + r.payment, 0);
+  // True cash outflow net of returned principal/blocked deposit
+  const totalPaidAll = totalPaidInstallments + scoreCost + otherUpfrontFees + upfrontQarzCommission + discountUpfrontInterest;
+  const totalCostOfBorrowing = totalPaidAll - P;
+
+  const years = totalDurationMonths / 12;
+  const flatAnnualRate =
+    netCashReceived > 0 && years > 0 ? (totalCostOfBorrowing / netCashReceived / years) * 100 : 0;
+  // Equivalent simple interest rate using CBI old formula inverted on net cash received
+  const equivalentSimpleRate =
+    netCashReceived > 0 && n > 0
+      ? (totalCostOfBorrowing * 2400) / (netCashReceived * (n * k + k + graceMonths * 2))
+      : 0;
+
+  const firstInstallment = repaymentPayments[0] ?? 0;
+  const maxInstallment = repaymentPayments.length > 0 ? Math.max(...repaymentPayments) : 0;
+  const minInstallment = repaymentPayments.length > 0 ? Math.min(...repaymentPayments) : 0;
+  const averageInstallment =
+    repaymentPayments.length > 0
+      ? repaymentPayments.reduce((a, b) => a + b, 0) / repaymentPayments.length
+      : 0;
+
+  // Regular installment (most representative non-zero principal payment for qarz_11_1)
+  let regularInstallment = firstInstallment;
+  if (input.method === 'qarz_11_1' && repaymentPayments.length > 1) {
+    regularInstallment = repaymentPayments[1];
+  } else if (input.method === 'annuity' || input.method === 'simple' || input.method === 'qarz_spread') {
+    regularInstallment = firstInstallment;
+  }
+
+  return {
+    schedule,
+    firstInstallment,
+    regularInstallment,
+    maxInstallment,
+    minInstallment,
+    averageInstallment,
+
+    principal: P,
+    effectivePrincipalAfterGrace: effectivePrincipal,
+    totalInterestBank,
+    totalGraceInterest,
+    scoreCost,
+    otherUpfrontFees,
+    totalMonthlyFees,
+    blockedAmount,
+    totalHiddenAndScoreCost: scoreCost + otherUpfrontFees + totalMonthlyFees,
+
+    netCashReceived,
+    totalPaidAll,
+    totalPaidInstallments,
+    totalCostOfBorrowing,
+    costPer100M: P > 0 ? (totalCostOfBorrowing / P) * 100_000_000 : 0,
+    costRatioPercent: P > 0 ? (totalCostOfBorrowing / P) * 100 : 0,
+
+    nominalRate: R,
+    equivalentNominalAPR,
+    effectiveAnnualRate,
+    equivalentSimpleRate,
+    flatAnnualRate,
+    bankOnlyAPR,
+    scoreRatePremium: equivalentNominalAPR - bankOnlyAPR,
+    monthlyIRR: monthlyIRR * 100,
+
+    totalDurationMonths,
+    hasNegativeCashFlowError,
+  };
+}
+
+/**
+ * Generates sensitivity table of score cost % vs resulting equivalent APR and EAR
+ */
+export function buildScoreSensitivity(
+  baseInput: LoanInput,
+  percents: number[] = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50]
+) {
+  return percents.map((pct) => {
+    const res = calculateLoan({
+      ...baseInput,
+      scoreCostMode: 'percent',
+      scoreCostPercent: pct,
+    });
+    return {
+      scorePercent: pct,
+      scoreAmount: (baseInput.amount * pct) / 100,
+      netCashReceived: res.netCashReceived,
+      apr: res.equivalentNominalAPR,
+      ear: res.effectiveAnnualRate,
+      simple: res.equivalentSimpleRate,
+      totalCost: res.totalCostOfBorrowing,
+    };
+  });
+}
+
+/**
+ * Solves maximum score cost (in Toman & %) that keeps equivalent APR <= targetRate
+ */
+export function solveMaxScoreCostForTargetAPR(
+  baseInput: LoanInput,
+  targetAPR: number
+): { maxAmount: number; maxPercent: number } {
+  const zeroRes = calculateLoan({
+    ...baseInput,
+    scoreCostMode: 'amount',
+    scoreCostAmount: 0,
+  });
+  if (zeroRes.equivalentNominalAPR >= targetAPR) {
+    return { maxAmount: 0, maxPercent: 0 };
+  }
+
+  let low = 0;
+  let high = baseInput.amount * 0.75;
+  for (let i = 0; i < 60; i++) {
+    const mid = (low + high) / 2;
+    const res = calculateLoan({
+      ...baseInput,
+      scoreCostMode: 'amount',
+      scoreCostAmount: mid,
+    });
+    if (res.hasNegativeCashFlowError || res.equivalentNominalAPR > targetAPR) {
+      high = mid;
+    } else {
+      low = mid;
+    }
+  }
+  const maxAmount = Math.round(low);
+  const maxPercent = baseInput.amount > 0 ? (maxAmount / baseInput.amount) * 100 : 0;
+  return { maxAmount, maxPercent };
+}
+
+/**
+ * Reverse Solver 1: Find exact nominal APR, EAR, and simple rate given net loan, payment, count, interval
+ */
+export function solveRateFromPayment(
+  netReceived: number,
+  paymentPerInstallment: number,
+  count: number,
+  intervalMonths: number,
+  upfrontExtraPaid = 0
+): {
+  apr: number;
+  ear: number;
+  simpleRate: number;
+  monthlyRate: number;
+  totalPaid: number;
+  totalInterest: number;
+  valid: boolean;
+} {
+  const netCash = netReceived - upfrontExtraPaid;
+  const totalPaid = paymentPerInstallment * count;
+  if (netCash <= 0 || paymentPerInstallment <= 0 || count <= 0 || totalPaid < netCash) {
+    return {
+      apr: 0,
+      ear: 0,
+      simpleRate: 0,
+      monthlyRate: 0,
+      totalPaid,
+      totalInterest: totalPaid - netCash,
+      valid: false,
+    };
+  }
+  const totalMonths = count * intervalMonths;
+  const cf = new Array<number>(totalMonths + 1).fill(0);
+  cf[0] = netCash;
+  for (let i = 1; i <= count; i++) {
+    cf[i * intervalMonths] -= paymentPerInstallment;
+  }
+  const mIRR = solveMonthlyIRR(cf);
+  const apr = mIRR * 12 * 100;
+  const ear = (Math.pow(1 + mIRR, 12) - 1) * 100;
+  const totalInterest = totalPaid - netCash;
+  const simpleRate = (totalInterest * 2400) / (netCash * (count * intervalMonths + intervalMonths));
+  return {
+    apr,
+    ear,
+    simpleRate,
+    monthlyRate: mIRR * 100,
+    totalPaid,
+    totalInterest,
+    valid: true,
+  };
+}
+
+/**
+ * Reverse Solver 2: Max loan amount affordable given monthly payment budget
+ */
+export function solveLoanFromPayment(
+  payment: number,
+  annualRate: number,
+  count: number,
+  intervalMonths: number,
+  method: 'annuity' | 'simple'
+): number {
+  if (payment <= 0 || count <= 0) return 0;
+  if (method === 'simple') {
+    const factor = 1 + (annualRate * (count * intervalMonths + intervalMonths)) / 2400;
+    return (payment * count) / factor;
+  }
+  const r = (annualRate / 1200) * intervalMonths;
+  if (Math.abs(r) < 1e-12) return payment * count;
+  return (payment * (1 - Math.pow(1 + r, -count))) / r;
+}
+
+/**
+ * Reverse Solver 3: Number of installments required to pay off loan with given payment
+ */
+export function solveInstallmentCount(
+  principal: number,
+  payment: number,
+  annualRate: number,
+  intervalMonths: number
+): { count: number; feasible: boolean; minPayment: number } {
+  const r = (annualRate / 1200) * intervalMonths;
+  const minPayment = principal * r;
+  if (payment <= minPayment && r > 0) {
+    return { count: 0, feasible: false, minPayment };
+  }
+  if (Math.abs(r) < 1e-12) {
+    return { count: Math.ceil(principal / payment), feasible: true, minPayment: 0 };
+  }
+  const n = -Math.log(1 - (principal * r) / payment) / Math.log(1 + r);
+  return { count: Math.ceil(n), feasible: true, minPayment };
+}
+
+export interface CustomCashFlowItem {
+  id: string;
+  month: number;
+  amount: number; // positive = پرداخت به شما, negative = پرداخت شما (در رابط کاربری با نوع کنترل می‌شود)
+  type: 'in' | 'out';
+  note: string;
+}
+
+export function solveCustomCashFlowIRR(items: CustomCashFlowItem[]) {
+  if (items.length === 0) return { apr: 0, ear: 0, monthlyIRR: 0, netTotal: 0, valid: false };
+  const maxMonth = Math.max(0, ...items.map((x) => Math.max(0, Math.round(x.month))));
+  const cf = new Array<number>(maxMonth + 1).fill(0);
+  let totalIn = 0;
+  let totalOut = 0;
+  for (const item of items) {
+    const m = Math.max(0, Math.round(item.month));
+    const val = Math.abs(item.amount);
+    if (item.type === 'in') {
+      cf[m] += val;
+      totalIn += val;
+    } else {
+      cf[m] -= val;
+      totalOut += val;
+    }
+  }
+  if (totalIn === 0 || totalOut === 0) {
+    return { apr: 0, ear: 0, monthlyIRR: 0, netTotal: totalIn - totalOut, valid: false };
+  }
+  const mIRR = solveMonthlyIRR(cf);
+  return {
+    apr: mIRR * 12 * 100,
+    ear: (Math.pow(1 + mIRR, 12) - 1) * 100,
+    monthlyIRR: mIRR * 100,
+    netTotal: totalIn - totalOut,
+    totalIn,
+    totalOut,
+    valid: true,
+  };
+}
+
+/**
+ * Deposit / Average Balance Loan Calculator (خواب سپرده + هزینه فرصت)
+ */
+export interface DepositLoanInput {
+  depositAmount: number;       // مبلغ سپرده‌ای که می‌خوابانید
+  waitMonths: number;          // مدت خواب سپرده (ماه)
+  loanMultiplierPercent: number; // ضریب تسهیلات (مثلا 100 یعنی برابر سپرده، 200 یعنی دو برابر)
+  loanRate: number;            // کارمزد/سود وام (مثلا 4%)
+  loanMonths: number;          // مدت بازپرداخت وام (ماه)
+  loanMethod: 'qarz_11_1' | 'qarz_spread' | 'annuity';
+  keepDepositBlocked: boolean; // آیا سپرده تا پایان اقساط مسدود می‌ماند؟
+  opportunityRate: number;     // نرخ سود سپرده‌ای که از دست می‌دهید (مثلا 23%)
+  upfrontFee: number;          // هزینه‌های اداری وام
+}
+
+export function calculateDepositLoan(input: DepositLoanInput) {
+  const loanAmount = (input.depositAmount * input.loanMultiplierPercent) / 100;
+  const loanRes = calculateLoan({
+    ...DEFAULT_LOAN_INPUT,
+    amount: loanAmount,
+    annualRate: input.loanRate,
+    installmentCount: input.loanMonths,
+    method: input.loanMethod,
+    upfrontFee: input.upfrontFee,
+  });
+
+  // Opportunity cost during waiting period (monthly simple/compound bank deposit)
+  const monthlyOpp = input.opportunityRate / 1200;
+  const lostInterestWait = input.depositAmount * (Math.pow(1 + monthlyOpp, input.waitMonths) - 1);
+  const lostInterestBlocked = input.keepDepositBlocked
+    ? input.depositAmount * monthlyOpp * input.loanMonths
+    : 0;
+  const totalLostOpportunity = lostInterestWait + lostInterestBlocked;
+
+  // Cash flow perspective (borrower receives loan at t = waitMonths, pays opportunity cost monthly)
+  const totalMonths = input.waitMonths + input.loanMonths;
+  const cf = new Array<number>(totalMonths + 1).fill(0);
+
+  // During wait period: borrower locks deposit at t=0, gets it back at waitMonths (or waitMonths + loanMonths)
+  cf[0] -= input.depositAmount;
+  if (!input.keepDepositBlocked) {
+    cf[input.waitMonths] += input.depositAmount;
+  } else {
+    cf[totalMonths] += input.depositAmount;
+  }
+
+  // Loan received at t = waitMonths (net of upfront fee)
+  cf[input.waitMonths] += loanAmount - input.upfrontFee;
+  for (const row of loanRes.schedule) {
+    const t = input.waitMonths + row.monthNumber;
+    if (t >= 0 && t <= totalMonths) {
+      cf[t] -= row.payment;
+    }
+  }
+
+  // Also calculate pure opportunity-cost-adjusted APR treating lost deposit profit as upfront "score cost"
+  const adjustedScoreRes = calculateLoan({
+    ...DEFAULT_LOAN_INPUT,
+    amount: loanAmount,
+    annualRate: input.loanRate,
+    installmentCount: input.loanMonths,
+    method: input.loanMethod,
+    scoreCostMode: 'amount',
+    scoreCostAmount: totalLostOpportunity,
+    upfrontFee: input.upfrontFee,
+  });
+
+  // Simple bank deposit comparison if you just kept money in bank at opportunityRate
+  const bankDepositEndBalance = input.depositAmount * Math.pow(1 + monthlyOpp, totalMonths);
+  const fairScorePriceBreakEven = Math.round(totalLostOpportunity);
+  const fairScorePercentBreakEven =
+    loanAmount > 0 ? (fairScorePriceBreakEven / loanAmount) * 100 : 0;
+
+  return {
+    loanAmount,
+    monthlyInstallment: loanRes.regularInstallment,
+    bankInterestPaid: loanRes.totalInterestBank,
+    lostInterestWait,
+    lostInterestBlocked,
+    totalLostOpportunity,
+    totalEffectiveCost: loanRes.totalCostOfBorrowing + totalLostOpportunity,
+    effectiveAPRWithOpportunity: adjustedScoreRes.equivalentNominalAPR,
+    effectiveEARWithOpportunity: adjustedScoreRes.effectiveAnnualRate,
+    bankOnlyAPR: loanRes.bankOnlyAPR,
+    bankDepositEndBalance,
+    fairScorePriceBreakEven,
+    fairScorePercentBreakEven,
+    isBetterThanWait: adjustedScoreRes.equivalentNominalAPR < input.opportunityRate,
+  };
+}
+
+/**
+ * Early Payoff / Settlement Calculator (تسویه زودتر از موعد)
+ */
+export function calculateEarlyPayoff(loanResult: LoanResult, settleAfterInstallment: number) {
+  const rows = loanResult.schedule.filter((r) => !r.isGrace);
+  const clamped = Math.max(0, Math.min(rows.length, Math.round(settleAfterInstallment)));
+  if (clamped === 0) {
+    return {
+      paidSoFar: 0,
+      remainingPrincipal: loanResult.effectivePrincipalAfterGrace,
+      remainingScheduledPayments: loanResult.totalPaidInstallments,
+      interestSaved: loanResult.totalInterestBank,
+      totalIfSettledNow: loanResult.effectivePrincipalAfterGrace + loanResult.scoreCost + loanResult.otherUpfrontFees,
+    };
+  }
+  const targetRow = rows[clamped - 1];
+  const paidSoFar = targetRow.cumulativePaid;
+  const remainingPrincipal = targetRow.remainingBalance;
+  const remainingRows = rows.slice(clamped);
+  const remainingScheduledPayments = remainingRows.reduce((s, r) => s + r.payment, 0);
+  const interestSaved = Math.max(0, remainingScheduledPayments - remainingPrincipal);
+
+  return {
+    paidSoFar,
+    remainingPrincipal,
+    remainingScheduledPayments,
+    interestSaved,
+    totalIfSettledNow:
+      paidSoFar + remainingPrincipal + loanResult.scoreCost + loanResult.otherUpfrontFees,
+  };
+}
+
+/**
+ * Prepayment / Extra Monthly Payment Impact
+ */
+export function calculatePrepaymentImpact(
+  principal: number,
+  annualRate: number,
+  installmentCount: number,
+  extraMonthly: number,
+  oneTimeExtra = 0
+) {
+  const r = annualRate / 1200;
+  const basePmt = calcAnnuityPayment(principal, r, installmentCount);
+  const baseTotalInterest = basePmt * installmentCount - principal;
+
+  let bal = Math.max(0, principal - oneTimeExtra);
+  let months = 0;
+  let totalInterestNew = 0;
+  while (bal > 1 && months < installmentCount * 2) {
+    months++;
+    const interest = bal * r;
+    const pay = Math.min(bal + interest, basePmt + extraMonthly);
+    totalInterestNew += interest;
+    bal -= pay - interest;
+  }
+
+  return {
+    baseMonthly: basePmt,
+    baseMonths: installmentCount,
+    baseTotalInterest,
+    newMonths: months,
+    newTotalInterest: totalInterestNew,
+    monthsSaved: Math.max(0, installmentCount - months),
+    interestSaved: Math.max(0, baseTotalInterest - totalInterestNew),
+  };
+}
+
+/**
+ * Late Penalty Calculator (جریمه دیرکرد وجه التزام)
+ */
+export function calculateLatePenalty(
+  overdueAmount: number,
+  daysLate: number,
+  loanRate: number,
+  penaltySpread = 6
+) {
+  const totalRate = loanRate + penaltySpread;
+  const penalty = (overdueAmount * totalRate * daysLate) / 36500;
+  return {
+    totalRate,
+    penalty,
+    totalDue: overdueAmount + penalty,
+  };
+}
+
+/**
+ * Rate Converter (مبدل انواع نرخ سود)
+ */
+export function convertRates(inputValue: number, fromType: 'nominal' | 'ear' | 'monthly') {
+  let monthly = 0;
+  if (fromType === 'nominal') {
+    monthly = inputValue / 12;
+  } else if (fromType === 'monthly') {
+    monthly = inputValue;
+  } else {
+    monthly = (Math.pow(1 + inputValue / 100, 1 / 12) - 1) * 100;
+  }
+  const nominal = monthly * 12;
+  const ear = (Math.pow(1 + monthly / 100, 12) - 1) * 100;
+  const daily = (Math.pow(1 + monthly / 100, 1 / 30) - 1) * 100;
+  return { monthly, nominal, ear, daily };
+}
+
+export interface SavedScenario {
+  id: string;
+  name: string;
+  createdAt: string;
+  input: LoanInput;
+  summary: {
+    amount: number;
+    nominalRate: number;
+    scoreCost: number;
+    equivalentNominalAPR: number;
+    effectiveAnnualRate: number;
+    regularInstallment: number;
+    netCashReceived: number;
+    totalCostOfBorrowing: number;
+    installmentCount: number;
+    method: LoanMethod;
+  };
+}

@@ -1,0 +1,6 @@
+{
+  "name": "وام‌سنج",
+  "description": "ماشین‌حساب جامع اقساط انواع وام بانکی، قرض‌الحسنه و معادل‌سازی درصد سود واقعی پس از پرداخت هزینه خرید امتیاز یا اوراق تسه",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
