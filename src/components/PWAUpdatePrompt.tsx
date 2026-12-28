@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CheckCircle2, RefreshCw, X } from 'lucide-react';
 
 const LAST_CHECK_KEY = 'vamsanj_last_update_check_ts';
+const JUST_UPDATED_KEY = 'vamsanj_just_updated_ts';
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const HOURLY_POLL_MS = 60 * 60 * 1000;
+const POST_UPDATE_GRACE_MS = 10_000;
 const PAGES_CACHE_NAME = 'pages-cache';
 
 function readLastCheck(): number {
@@ -24,6 +26,26 @@ function writeLastCheck(ts: number) {
   }
 }
 
+function markJustUpdated() {
+  try {
+    sessionStorage.setItem(JUST_UPDATED_KEY, String(Date.now()));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function consumeRecentUpdate(): boolean {
+  try {
+    const raw = sessionStorage.getItem(JUST_UPDATED_KEY);
+    if (!raw) return false;
+    sessionStorage.removeItem(JUST_UPDATED_KEY);
+    const ts = Number(raw);
+    return Number.isFinite(ts) && Date.now() - ts < 60_000;
+  } catch {
+    return false;
+  }
+}
+
 async function warmPagesCache() {
   if (!('caches' in window) || !navigator.onLine) return;
   try {
@@ -37,33 +59,38 @@ async function warmPagesCache() {
   }
 }
 
-async function clearAppCachesAndReload() {
+function reloadWithCacheBust() {
   try {
-    if ('caches' in window) {
-      const keys = await caches.keys();
-      await Promise.all(
-        keys
-          .filter((key) => key !== 'google-fonts-cache' && key !== 'gstatic-fonts-cache')
-          .map((key) => caches.delete(key))
-      );
-    }
-    if ('serviceWorker' in navigator) {
-      const regs = await navigator.serviceWorker.getRegistrations();
-      await Promise.all(regs.map((r) => r.update().catch(() => undefined)));
-    }
+    const url = new URL(window.location.href);
+    url.searchParams.set('v', String(Date.now()));
+    window.location.replace(url.toString());
+  } catch {
+    window.location.reload();
+  }
+}
+
+async function clearRuntimePagesCache() {
+  if (!('caches' in window)) return;
+  try {
+    await Promise.race([
+      caches.delete(PAGES_CACHE_NAME),
+      new Promise<void>((resolve) => window.setTimeout(resolve, 700)),
+    ]);
   } catch {
     // proceed to reload even if cache cleanup fails
   }
-  const url = new URL(window.location.href);
-  url.searchParams.set('v', String(Date.now()));
-  window.location.replace(url.toString());
 }
 
 export const PWAUpdatePrompt: React.FC = () => {
   const regRef = useRef<ServiceWorkerRegistration | null>(null);
   const hadControllerRef = useRef<boolean>(false);
+  const applyingUpdateRef = useRef<boolean>(false);
+  const reloadTriggeredRef = useRef<boolean>(false);
+  const suppressedUntilRef = useRef<number>(0);
+
   const [needRefresh, setNeedRefresh] = useState(false);
   const [offlineReady, setOfflineReady] = useState(false);
+  const [updateSucceeded, setUpdateSucceeded] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -74,8 +101,27 @@ export const PWAUpdatePrompt: React.FC = () => {
     }, 3500);
   }, []);
 
+  const performReload = useCallback(async () => {
+    if (reloadTriggeredRef.current) return;
+    reloadTriggeredRef.current = true;
+    markJustUpdated();
+    await clearRuntimePagesCache();
+    setNeedRefresh(false);
+    reloadWithCacheBust();
+
+    // Safety fallback if navigation is deferred by the browser
+    window.setTimeout(() => {
+      reloadTriggeredRef.current = false;
+      applyingUpdateRef.current = false;
+      setIsUpdating(false);
+      setNeedRefresh(false);
+      showTempStatus('درخواست به‌روزرسانی ارسال شد؛ در صورت نیاز صفحه را رفرش کنید');
+    }, 2500);
+  }, [showTempStatus]);
+
   const checkForUpdate = useCallback(async (force = false) => {
     if (!navigator.onLine || !regRef.current) return false;
+    if (Date.now() < suppressedUntilRef.current) return false;
     const now = Date.now();
     const last = readLastCheck();
     if (!force && now - last < ONE_DAY_MS) return false;
@@ -92,19 +138,23 @@ export const PWAUpdatePrompt: React.FC = () => {
   const handleApplyUpdate = useCallback(async () => {
     if (isUpdating) return;
     setIsUpdating(true);
+    applyingUpdateRef.current = true;
 
     const waiting = regRef.current?.waiting;
     if (waiting) {
-      waiting.postMessage({ type: 'SKIP_WAITING' });
-      // Fallback reload if controllerchange doesn't fire quickly on mobile Chrome
+      try {
+        waiting.postMessage({ type: 'SKIP_WAITING' });
+      } catch {
+        // ignore postMessage errors and fall through to reload
+      }
       window.setTimeout(() => {
-        void clearAppCachesAndReload();
-      }, 600);
+        void performReload();
+      }, 450);
       return;
     }
 
-    await clearAppCachesAndReload();
-  }, [isUpdating]);
+    await performReload();
+  }, [isUpdating, performReload]);
 
   useEffect(() => {
     // Clean up temporary cache-bust query param (?v=...) after a forced reload
@@ -118,16 +168,55 @@ export const PWAUpdatePrompt: React.FC = () => {
       // ignore URL parsing issues
     }
 
-    if (!('serviceWorker' in navigator)) return;
+    // Confirm to the user if this load happened right after clicking Update
+    if (consumeRecentUpdate()) {
+      suppressedUntilRef.current = Date.now() + POST_UPDATE_GRACE_MS;
+      setUpdateSucceeded(true);
+    }
 
-    // Only register production sw.js with updateViaCache: 'none' to prevent Chrome from serving stale sw.js
-    if (!import.meta.env.PROD) return;
+    const handleManualCheck = async () => {
+      if (!navigator.onLine) {
+        showTempStatus('برای بررسی به‌روزرسانی، اتصال اینترنت لازم است');
+        return;
+      }
+      showTempStatus('در حال بررسی و بارگذاری آخرین نسخه...');
+      if (regRef.current) {
+        try {
+          await Promise.race([
+            regRef.current.update(),
+            new Promise<void>((resolve) => window.setTimeout(resolve, 1500)),
+          ]);
+          const waiting = regRef.current.waiting;
+          if (waiting) {
+            waiting.postMessage({ type: 'SKIP_WAITING' });
+          }
+        } catch {
+          // continue to cache-busted reload
+        }
+      }
+      await performReload();
+    };
+
+    window.addEventListener('vamsanj:force-update', handleManualCheck);
+
+    if (!('serviceWorker' in navigator) || !import.meta.env.PROD) {
+      return () => {
+        window.removeEventListener('vamsanj:force-update', handleManualCheck);
+      };
+    }
 
     hadControllerRef.current = Boolean(navigator.serviceWorker.controller);
     let disposed = false;
 
     const handleControllerChange = () => {
       if (disposed) return;
+      if (applyingUpdateRef.current) {
+        void performReload();
+        return;
+      }
+      if (Date.now() < suppressedUntilRef.current) {
+        return;
+      }
       if (hadControllerRef.current) {
         setNeedRefresh(true);
       } else {
@@ -145,7 +234,11 @@ export const PWAUpdatePrompt: React.FC = () => {
         regRef.current = registration;
 
         // If an updated worker is already waiting when opened, prompt immediately
-        if (registration.waiting && navigator.serviceWorker.controller) {
+        if (
+          registration.waiting &&
+          navigator.serviceWorker.controller &&
+          Date.now() >= suppressedUntilRef.current
+        ) {
           setNeedRefresh(true);
         }
 
@@ -154,6 +247,13 @@ export const PWAUpdatePrompt: React.FC = () => {
           if (!worker) return;
           worker.addEventListener('statechange', () => {
             if (worker.state === 'installed') {
+              if (applyingUpdateRef.current) {
+                void performReload();
+                return;
+              }
+              if (Date.now() < suppressedUntilRef.current) {
+                return;
+              }
               if (navigator.serviceWorker.controller) {
                 setNeedRefresh(true);
               } else {
@@ -187,18 +287,8 @@ export const PWAUpdatePrompt: React.FC = () => {
       }
     };
 
-    const handleManualCheck = () => {
-      if (!navigator.onLine) {
-        showTempStatus('برای بررسی به‌روزرسانی، اتصال اینترنت لازم است');
-        return;
-      }
-      showTempStatus('در حال بررسی و بارگذاری آخرین نسخه...');
-      void clearAppCachesAndReload();
-    };
-
     window.addEventListener('online', handleOnline);
     document.addEventListener('visibilitychange', handleVisibility);
-    window.addEventListener('vamsanj:force-update', handleManualCheck);
 
     return () => {
       disposed = true;
@@ -208,7 +298,7 @@ export const PWAUpdatePrompt: React.FC = () => {
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('vamsanj:force-update', handleManualCheck);
     };
-  }, [checkForUpdate, showTempStatus]);
+  }, [checkForUpdate, performReload, showTempStatus]);
 
   useEffect(() => {
     if (!offlineReady) return;
@@ -217,6 +307,14 @@ export const PWAUpdatePrompt: React.FC = () => {
     }, 4500);
     return () => window.clearTimeout(timer);
   }, [offlineReady]);
+
+  useEffect(() => {
+    if (!updateSucceeded) return;
+    const timer = window.setTimeout(() => {
+      setUpdateSucceeded(false);
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  }, [updateSucceeded]);
 
   if (needRefresh) {
     return (
@@ -281,6 +379,19 @@ export const PWAUpdatePrompt: React.FC = () => {
       >
         <RefreshCw className="h-3.5 w-3.5 shrink-0" />
         <span>{statusMessage}</span>
+      </div>
+    );
+  }
+
+  if (updateSucceeded) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 z-50 inline-flex items-center justify-center gap-2 max-w-[calc(100vw-2rem)] px-4 py-2.5 rounded-lg bg-emerald-700 text-white text-xs font-semibold shadow-lg text-center no-print"
+      >
+        <CheckCircle2 className="h-4 w-4 shrink-0" />
+        <span>برنامه با موفقیت به آخرین نسخه به‌روزرسانی شد</span>
       </div>
     );
   }
