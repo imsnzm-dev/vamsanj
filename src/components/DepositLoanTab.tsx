@@ -26,10 +26,14 @@ export const DepositLoanTab: React.FC<DepositLoanTabProps> = ({ unit, digits }) 
     keepDepositBlocked: false,
     opportunityRate: 23,
     upfrontFee: 500_000,
+    depositRate: 0,
+    depositInterestWithdrawable: false,
+    compoundingMode: 'simple',
   });
 
   const result = useMemo(() => calculateDepositLoan(input), [input]);
   const update = (patch: Partial<DepositLoanInput>) => setInput((p) => ({ ...p, ...patch }));
+  const depositRate = input.depositRate || 0;
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
@@ -39,7 +43,7 @@ export const DepositLoanTab: React.FC<DepositLoanTabProps> = ({ unit, digits }) 
             محاسبه خواب سپرده و هزینه فرصت
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-            برای طرح‌های قرض‌الحسنه سپرده‌ای (رسالت، مهر ایران، مهربانی، امید سپه): وقتی پول را چند ماه می‌خوابانید، سود بانکی از دست می‌دهید. اینجا هزینه واقعی وام و قیمت منطقی خرید امتیاز را می‌بینید.
+            برای طرح‌های سپرده‌ای (رسالت، مهر ایران، مهربانی، امید سپه و مسدودی‌های بانکی): هزینه واقعی وام بر اساس جریان نقدی ماهانه و هم‌راستا با حالت «مسدودی سپرده» محاسبه می‌شود.
           </p>
         </div>
 
@@ -99,7 +103,9 @@ export const DepositLoanTab: React.FC<DepositLoanTabProps> = ({ unit, digits }) 
               inputMode="decimal"
               dir="ltr"
               value={formatDigits(input.loanRate, digits)}
-              onChange={(e) => update({ loanRate: parseNumericInput(e.target.value, true) })}
+              onChange={(e) =>
+                update({ loanRate: Math.min(200, parseNumericInput(e.target.value, true)) })
+              }
               className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2 px-3 text-right text-sm font-semibold tabular-nums focus:border-teal-600 focus:outline-none"
             />
           </div>
@@ -120,6 +126,65 @@ export const DepositLoanTab: React.FC<DepositLoanTabProps> = ({ unit, digits }) 
           </div>
         </div>
 
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              روش محاسبه اقساط وام
+            </label>
+            <select
+              value={input.loanMethod}
+              onChange={(e) =>
+                update({ loanMethod: e.target.value as DepositLoanInput['loanMethod'] })
+              }
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2 px-2.5 text-xs font-medium text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none"
+            >
+              <option value="qarz_spread">قرض‌الحسنه (تقسیط کارمزد)</option>
+              <option value="qarz_11_1">قرض‌الحسنه سنتی (۱۱+۱)</option>
+              <option value="annuity">اقساط مساوی (سالواره)</option>
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              سود سالانه خود سپرده مسدودی (٪)
+            </label>
+            <input
+              type="text"
+              inputMode="decimal"
+              dir="ltr"
+              value={formatDigits(depositRate, digits)}
+              onChange={(e) =>
+                update({
+                  depositRate: Math.max(0, Math.min(100, parseNumericInput(e.target.value, true))),
+                })
+              }
+              className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2 px-3 text-right text-sm font-semibold tabular-nums focus:border-teal-600 focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <MoneyInput
+          label="کارمزد اداری / تشکیل پرونده وام"
+          value={input.upfrontFee}
+          onChange={(v) => update({ upfrontFee: v })}
+          unit={unit}
+          digits={digits}
+          showWords={false}
+        />
+
+        {depositRate > 0 && (
+          <label className="flex items-start gap-2.5 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={Boolean(input.depositInterestWithdrawable)}
+              onChange={(e) => update({ depositInterestWithdrawable: e.target.checked })}
+              className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-teal-700"
+            />
+            <span className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+              سود خود سپرده ماهانه قابل برداشت است (در غیر این صورت در پایان مسدودی پرداخت می‌شود)
+            </span>
+          </label>
+        )}
+
         <div className="space-y-1.5">
           <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
             سود بانکی / بازدهی سالانه جایگزین (هزینه فرصت)
@@ -127,8 +192,8 @@ export const DepositLoanTab: React.FC<DepositLoanTabProps> = ({ unit, digits }) 
           <div className="flex items-center gap-3">
             <input
               type="range"
-              min={5}
-              max={50}
+              min={0}
+              max={60}
               step={0.5}
               value={input.opportunityRate}
               onChange={(e) => update({ opportunityRate: Number(e.target.value) })}
@@ -140,12 +205,39 @@ export const DepositLoanTab: React.FC<DepositLoanTabProps> = ({ unit, digits }) 
           </div>
         </div>
 
-        <label className="flex items-start gap-2.5 pt-2 cursor-pointer select-none">
+        <div className="space-y-1.5">
+          <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 block">
+            روش محاسبه سود از دست‌رفته (هزینه فرصت)
+          </span>
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold">
+            {(
+              [
+                { id: 'simple', label: 'ساده ماهانه' },
+                { id: 'compound', label: 'مرکب ماهانه' },
+              ] as const
+            ).map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => update({ compoundingMode: mode.id })}
+                className={`py-1.5 rounded-md transition-colors cursor-pointer ${
+                  (input.compoundingMode || 'simple') === mode.id
+                    ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <label className="flex items-start gap-2.5 pt-1 cursor-pointer select-none">
           <input
             type="checkbox"
             checked={input.keepDepositBlocked}
             onChange={(e) => update({ keepDepositBlocked: e.target.checked })}
-            className="mt-1 h-4 w-4 rounded border-slate-300 accent-teal-700"
+            className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-teal-700"
           />
           <span className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
             سپرده تا پایان اقساط مسدود می‌ماند (مشابه طرح‌های مسدودی کامل سپرده)
@@ -158,22 +250,55 @@ export const DepositLoanTab: React.FC<DepositLoanTabProps> = ({ unit, digits }) 
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                نرخ سود واقعی وام با احتساب سود از دست‌رفته سپرده (APR)
+                نرخ سود واقعی وام با احتساب جریان نقدی ماهانه هزینه فرصت (APR)
               </p>
-              <p className="text-4xl font-extrabold text-teal-700 dark:text-teal-400 tabular-nums mt-1.5">
-                {formatPercent(result.effectiveAPRWithOpportunity, digits, 2)}
-              </p>
+              {result.aprValid ? (
+                <>
+                  <p className="text-4xl font-extrabold text-teal-700 dark:text-teal-400 tabular-nums mt-1.5">
+                    {formatPercent(result.effectiveAPRWithOpportunity, digits, 2)}
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 tabular-nums">
+                    نرخ مؤثر سالانه (EAR):{' '}
+                    <strong className="text-slate-700 dark:text-slate-200">
+                      {formatPercent(result.effectiveEARWithOpportunity, digits, 2)}
+                    </strong>
+                    {result.combinedCashFlowValid && result.combinedCashFlowAPR !== null && (
+                      <>
+                        {' · '}
+                        نرخ خالص بسته (بدون فرض سود جایگزین):{' '}
+                        <strong className="text-slate-700 dark:text-slate-200">
+                          {formatPercent(result.combinedCashFlowAPR, digits, 2)}
+                        </strong>
+                      </>
+                    )}
+                  </p>
+                </>
+              ) : (
+                <p className="text-lg font-bold text-rose-600 mt-2">
+                  برای این ورودی نرخ بازده داخلی (IRR) معتبر محاسبه نشد.
+                </p>
+              )}
             </div>
-            <div
-              className={`text-xs font-bold px-3 py-1.5 rounded-lg ${
-                result.isBetterThanWait
-                  ? 'bg-teal-50 text-teal-800 dark:bg-teal-950/60 dark:text-teal-300'
-                  : 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-              }`}
-            >
-              {result.isBetterThanWait ? 'ارزان‌تر از سود بانکی' : 'گران‌تر از سود بانکی'}
-            </div>
+            {result.aprValid && (
+              <div
+                className={`text-xs font-bold px-3 py-1.5 rounded-lg ${
+                  result.isBetterThanWait
+                    ? 'bg-teal-50 text-teal-800 dark:bg-teal-950/60 dark:text-teal-300'
+                    : 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                }`}
+              >
+                {result.isBetterThanWait ? 'ارزان‌تر از سود بانکی' : 'گران‌تر از سود بانکی'}
+              </div>
+            )}
           </div>
+
+          {result.cashFlowWarnings && result.cashFlowWarnings.length > 0 && (
+            <div className="rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200 leading-relaxed space-y-1">
+              {result.cashFlowWarnings.map((w) => (
+                <p key={w}>{w}</p>
+              ))}
+            </div>
+          )}
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 border-t border-slate-100 dark:border-slate-800">
             <div>
@@ -195,12 +320,31 @@ export const DepositLoanTab: React.FC<DepositLoanTabProps> = ({ unit, digits }) 
               </p>
             </div>
             <div>
-              <p className="text-xs text-slate-500 dark:text-slate-400">سود از دست‌رفته سپرده</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {depositRate > 0 ? 'خالص سود از دست‌رفته' : 'سود از دست‌رفته سپرده'}
+              </p>
               <p className="text-base font-bold text-amber-700 dark:text-amber-400 tabular-nums mt-0.5">
                 {formatMoney(result.totalLostOpportunity, unit, digits)}
               </p>
             </div>
           </div>
+
+          {depositRate > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs tabular-nums">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500 dark:text-slate-400">سود جایگزین ناخالص</span>
+                <strong className="text-slate-800 dark:text-slate-200">
+                  {formatMoney(result.grossLostOpportunity, unit, digits, true)}
+                </strong>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500 dark:text-slate-400">سود دریافتی از خود سپرده</span>
+                <strong className="text-teal-700 dark:text-teal-400">
+                  {formatMoney(result.earnedDepositInterest, unit, digits, true)}
+                </strong>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-4 flex-1">
@@ -213,27 +357,56 @@ export const DepositLoanTab: React.FC<DepositLoanTabProps> = ({ unit, digits }) 
             به مدت {formatDigits(input.waitMonths, digits)} ماه (و{' '}
             {input.keepDepositBlocked ? 'مسدود ماندن تا پایان اقساط' : 'آزادسازی هنگام دریافت وام'})، همان پول را در سپرده با نرخ{' '}
             <strong className="tabular-nums">{formatPercent(input.opportunityRate, digits, 1)}</strong>{' '}
-            نگه می‌داشتید، دقیقاً{' '}
+            ({input.compoundingMode === 'compound' ? 'مرکب' : 'ساده'}) نگه می‌داشتید، در پایان دوره موجودی شما به{' '}
+            <strong className="tabular-nums text-slate-900 dark:text-slate-100">
+              {formatMoney(result.bankDepositEndBalance, unit, digits, true)}
+            </strong>{' '}
+            می‌رسید و خالص هزینه فرصت این مسدودی برابر{' '}
             <strong className="text-amber-700 dark:text-amber-400 tabular-nums">
               {formatMoney(result.totalLostOpportunity, unit, digits, true)}
             </strong>{' '}
-            سود می‌گرفتید.
+            است.
           </p>
 
-          <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 space-y-1.5">
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              قیمت سر‌به‌سر (منطقی) خرید امتیاز آماده برای این وام:
-            </p>
-            <div className="flex flex-wrap items-baseline gap-2 tabular-nums">
-              <span className="text-2xl font-extrabold text-teal-700 dark:text-teal-400">
-                {formatMoney(result.fairScorePriceBreakEven, unit, digits, true)}
-              </span>
-              <span className="text-sm text-slate-600 dark:text-slate-300">
-                ({formatPercent(result.fairScorePercentBreakEven, digits, 1)} از مبلغ وام)
-              </span>
+          <div className="p-4 rounded-lg bg-slate-50 dark:bg-slate-800/60 space-y-3">
+            <div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                قیمت سر‌به‌سر خرید امتیاز امروز (ارزش فعلی جریان نقدی در نرخ {formatPercent(input.opportunityRate, digits, 1)}):
+              </p>
+              <div className="flex flex-wrap items-baseline gap-2 tabular-nums mt-1">
+                <span className="text-2xl font-extrabold text-teal-700 dark:text-teal-400">
+                  {formatMoney(result.fairScorePriceBreakEven, unit, digits, true)}
+                </span>
+                <span className="text-sm text-slate-600 dark:text-slate-300">
+                  ({formatPercent(result.fairScorePercentBreakEven, digits, 1)} از مبلغ وام)
+                </span>
+              </div>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 pt-1">
-              اگر امتیاز آماده را ارزان‌تر از این عدد پیدا کنید، خرید امتیاز از خواباندن پول خودتان به‌صرفه‌تر است.
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2.5 border-t border-slate-200/70 dark:border-slate-700 text-xs tabular-nums">
+              <div>
+                <span className="text-slate-500 dark:text-slate-400 block">
+                  جمع اسمی سود از دست‌رفته (بدون تنزیل زمانی)
+                </span>
+                <strong className="text-slate-800 dark:text-slate-200">
+                  {formatMoney(result.nominalBreakEvenScore, unit, digits, true)}
+                </strong>
+              </div>
+              {result.aprValid && (
+                <div>
+                  <span className="text-slate-500 dark:text-slate-400 block">
+                    قیمت امتیاز هم‌ارز از نظر APR روی وام فوری
+                  </span>
+                  <strong className="text-slate-800 dark:text-slate-200">
+                    {formatMoney(result.aprBreakEvenScoreAmount, unit, digits, true)} (
+                    {formatPercent(result.aprBreakEvenScorePercent, digits, 1)})
+                  </strong>
+                </div>
+              )}
+            </div>
+
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              اگر امتیاز آماده را ارزان‌تر از ارزش فعلی پیدا کنید، خرید امتیاز از خواباندن پول خودتان به‌صرفه‌تر است.
             </p>
           </div>
         </div>

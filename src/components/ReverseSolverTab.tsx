@@ -166,7 +166,9 @@ export const ReverseSolverTab: React.FC<ReverseSolverTabProps> = ({ unit, digits
                   inputMode="numeric"
                   dir="ltr"
                   value={formatDigits(count, digits)}
-                  onChange={(e) => setCount(Math.max(1, parseNumericInput(e.target.value)))}
+                  onChange={(e) =>
+                    setCount(Math.max(1, Math.min(600, parseNumericInput(e.target.value))))
+                  }
                   className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2 px-3 text-right text-sm font-semibold tabular-nums focus:border-teal-600 focus:outline-none"
                 />
               </div>
@@ -179,7 +181,9 @@ export const ReverseSolverTab: React.FC<ReverseSolverTabProps> = ({ unit, digits
                   inputMode="numeric"
                   dir="ltr"
                   value={formatDigits(interval, digits)}
-                  onChange={(e) => setIntervalMonths(Math.max(1, parseNumericInput(e.target.value)))}
+                  onChange={(e) =>
+                    setIntervalMonths(Math.max(1, Math.min(24, parseNumericInput(e.target.value))))
+                  }
                   className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2 px-3 text-right text-sm font-semibold tabular-nums focus:border-teal-600 focus:outline-none"
                 />
               </div>
@@ -192,9 +196,16 @@ export const ReverseSolverTab: React.FC<ReverseSolverTabProps> = ({ unit, digits
                 نرخ سود واقعی کشف‌شده (APR معادل بانک مرکزی)
               </p>
               {rateRes.valid ? (
-                <p className="text-5xl font-extrabold text-teal-700 dark:text-teal-400 tabular-nums">
-                  {formatPercent(rateRes.apr, digits, 2)}
-                </p>
+                <>
+                  <p className="text-5xl font-extrabold text-teal-700 dark:text-teal-400 tabular-nums">
+                    {formatPercent(rateRes.apr, digits, 2)}
+                  </p>
+                  {rateRes.multipleRoots && (
+                    <p className="text-xs text-amber-700 dark:text-amber-300 leading-relaxed">
+                      هشدار: برای این جریان نقدی بیش از یک ریشه ریاضی وجود دارد؛ اولین نرخ غیرمنفی نمایش داده شده است.
+                    </p>
+                  )}
+                </>
               ) : (
                 <p className="text-base font-semibold text-rose-600">
                   مجموع اقساط از مبلغ خالص دریافتی کمتر است یا هزینه اولیه بیش از حد است.
@@ -288,7 +299,9 @@ export const ReverseSolverTab: React.FC<ReverseSolverTabProps> = ({ unit, digits
                   inputMode="numeric"
                   dir="ltr"
                   value={formatDigits(buyCount, digits)}
-                  onChange={(e) => setBuyCount(Math.max(1, parseNumericInput(e.target.value)))}
+                  onChange={(e) =>
+                    setBuyCount(Math.max(1, Math.min(600, parseNumericInput(e.target.value))))
+                  }
                   className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2 px-3 text-right text-sm font-semibold tabular-nums focus:border-teal-600 focus:outline-none"
                 />
               </div>
@@ -301,7 +314,9 @@ export const ReverseSolverTab: React.FC<ReverseSolverTabProps> = ({ unit, digits
                   inputMode="numeric"
                   dir="ltr"
                   value={formatDigits(buyInterval, digits)}
-                  onChange={(e) => setBuyInterval(Math.max(1, parseNumericInput(e.target.value)))}
+                  onChange={(e) =>
+                    setBuyInterval(Math.max(1, Math.min(24, parseNumericInput(e.target.value))))
+                  }
                   className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2 px-3 text-right text-sm font-semibold tabular-nums focus:border-teal-600 focus:outline-none"
                 />
               </div>
@@ -313,9 +328,19 @@ export const ReverseSolverTab: React.FC<ReverseSolverTabProps> = ({ unit, digits
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 نرخ سود واقعی سالانه این خرید اقساطی (APR)
               </p>
-              <p className="text-5xl font-extrabold text-amber-700 dark:text-amber-400 tabular-nums mt-1.5">
-                {buyRes.valid ? formatPercent(buyRes.apr, digits, 2) : '—'}
-              </p>
+              {buyRes.valid ? (
+                <p className="text-5xl font-extrabold text-amber-700 dark:text-amber-400 tabular-nums mt-1.5">
+                  {formatPercent(buyRes.apr, digits, 2)}
+                </p>
+              ) : (
+                <p className="text-base font-semibold text-rose-600 mt-2 leading-relaxed">
+                  {downPayment >= cashPrice
+                    ? 'پیش‌پرداخت برابر یا بیشتر از قیمت نقدی است؛ مبلغی تأمین مالی نشده است.'
+                    : buyPayment * buyCount < buyFinanced
+                    ? 'مجموع اقساط از مبلغ تأمین‌مالی‌شده کمتر است و نرخ مثبت تعریف نمی‌شود.'
+                    : 'نرخ معتبری برای این ترکیب محاسبه نشد.'}
+                </p>
+              )}
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                 معادل ماهانه{' '}
                 <strong className="tabular-nums">
@@ -395,7 +420,9 @@ export const ReverseSolverTab: React.FC<ReverseSolverTabProps> = ({ unit, digits
                   inputMode="numeric"
                   dir="ltr"
                   value={formatDigits(budgetCount, digits)}
-                  onChange={(e) => setBudgetCount(Math.max(1, parseNumericInput(e.target.value)))}
+                  onChange={(e) =>
+                    setBudgetCount(Math.max(1, Math.min(600, parseNumericInput(e.target.value))))
+                  }
                   className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2 px-3 text-right text-sm font-semibold tabular-nums focus:border-teal-600 focus:outline-none"
                 />
               </div>
@@ -533,7 +560,10 @@ export const ReverseSolverTab: React.FC<ReverseSolverTabProps> = ({ unit, digits
                           dir="ltr"
                           value={formatDigits(item.month, digits)}
                           onChange={(e) => {
-                            const val = parseNumericInput(e.target.value);
+                            const val = Math.max(
+                              0,
+                              Math.min(600, parseNumericInput(e.target.value))
+                            );
                             setCfItems((prev) =>
                               prev.map((x) => (x.id === item.id ? { ...x, month: val } : x))
                             );
@@ -565,7 +595,7 @@ export const ReverseSolverTab: React.FC<ReverseSolverTabProps> = ({ unit, digits
                           inputMode="numeric"
                           dir="ltr"
                           value={formatDigits(
-                            (unit === 'rial' ? item.amount * 10 : item.amount)
+                            Math.round(unit === 'rial' ? item.amount * 10 : item.amount)
                               .toString()
                               .replace(/\B(?=(\d{3})+(?!\d))/g, '٬'),
                             digits
@@ -612,9 +642,24 @@ export const ReverseSolverTab: React.FC<ReverseSolverTabProps> = ({ unit, digits
           <div className="lg:col-span-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5">
             <div>
               <p className="text-xs text-slate-500 dark:text-slate-400">نرخ واقعی داخلی (IRR → APR)</p>
-              <p className="text-4xl font-extrabold text-teal-700 dark:text-teal-400 tabular-nums mt-1">
-                {customRes.valid ? formatPercent(customRes.apr, digits, 2) : '—'}
-              </p>
+              {customRes.valid ? (
+                <>
+                  <p className="text-4xl font-extrabold text-teal-700 dark:text-teal-400 tabular-nums mt-1">
+                    {formatPercent(customRes.apr, digits, 2)}
+                  </p>
+                  {customRes.multipleRoots && (
+                    <p className="text-xs text-amber-700 dark:text-amber-300 mt-2 leading-relaxed">
+                      هشدار: به دلیل تغییر علامت‌های چندگانه در جدول، بیش از یک نرخ ریاضی وجود دارد؛ اولین نرخ غیرمنفی نمایش داده شده است.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p className="text-sm font-semibold text-rose-600 mt-2 leading-relaxed">
+                  {customRes.reason === 'no_sign_change'
+                    ? 'حداقل یک دریافتی و یک پرداختی با مبالغ مثبت وارد کنید.'
+                    : 'نرخ بازده داخلی یکتا برای این جدول محاسبه نشد.'}
+                </p>
+              )}
             </div>
             <div className="space-y-2.5 pt-4 border-t border-slate-100 dark:border-slate-800 text-sm tabular-nums">
               <div className="flex justify-between">

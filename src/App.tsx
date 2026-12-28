@@ -105,7 +105,18 @@ export default function App() {
   const [scenarios, setScenarios] = useState<SavedScenario[]>(() => {
     try {
       const raw = localStorage.getItem(STORAGE_SCENARIOS_KEY);
-      return raw ? JSON.parse(raw) : [];
+      if (!raw) return [];
+      const parsed: unknown = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(
+        (item): item is SavedScenario =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof (item as SavedScenario).id === 'string' &&
+          typeof (item as SavedScenario).name === 'string' &&
+          Boolean((item as SavedScenario).summary) &&
+          Boolean((item as SavedScenario).input)
+      );
     } catch {
       return [];
     }
@@ -237,6 +248,8 @@ export default function App() {
         totalCostOfBorrowing: result.totalCostOfBorrowing,
         installmentCount: input.installmentCount,
         method: input.method,
+        aprValid: result.aprValid,
+        hasMultipleIRRRoots: result.hasMultipleIRRRoots,
       },
     };
     setScenarios((prev) => [item, ...prev].slice(0, 12));
@@ -1083,6 +1096,15 @@ export default function App() {
                         <p className="text-lg font-bold text-rose-600 mt-2">
                           هزینه‌ها از اصل مبلغ بیشتر است!
                         </p>
+                      ) : !result.aprValid && result.totalCostOfBorrowing >= 0 ? (
+                        <>
+                          <p className="text-2xl font-extrabold text-amber-700 dark:text-amber-400 mt-1.5">
+                            نامشخص
+                          </p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                            نرخ داخلی معتبر برای این جریان نقدی پیدا نشد
+                          </p>
+                        </>
                       ) : (
                         <>
                           <p
@@ -1162,6 +1184,14 @@ export default function App() {
                       </p>
                     </div>
                   </div>
+
+                  {result.cashFlowWarnings && result.cashFlowWarnings.length > 0 && (
+                    <div className="rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200 leading-relaxed space-y-1">
+                      {result.cashFlowWarnings.map((w) => (
+                        <p key={w}>{w}</p>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {/* Compact Breakdown Bar */}
@@ -1208,6 +1238,7 @@ export default function App() {
                       equivalentAPR={result.equivalentNominalAPR}
                       effectiveAnnualRate={result.effectiveAnnualRate}
                       benchmarkRate={input.benchmarkRate}
+                      aprValid={result.aprValid}
                       digits={digits}
                     />
                   ) : (

@@ -58,7 +58,7 @@ export const ToolsAndCompareTab: React.FC<ToolsAndCompareTabProps> = ({
     () =>
       calculatePrepaymentImpact(
         currentResult.principal,
-        Math.max(1, currentRate),
+        Math.max(0, currentRate),
         Math.max(1, currentInstallmentCount),
         extraMonthly,
         oneTimeExtra
@@ -81,8 +81,11 @@ export const ToolsAndCompareTab: React.FC<ToolsAndCompareTabProps> = ({
   const convRes = useMemo(() => convertRates(rateVal, rateFrom), [rateVal, rateFrom]);
 
   const bestAprId = useMemo(() => {
-    if (scenarios.length < 2) return null;
-    return scenarios.reduce((best, s) =>
+    const validScenarios = scenarios.filter(
+      (s) => s.summary.netCashReceived > 0 && s.summary.aprValid !== false
+    );
+    if (validScenarios.length < 2) return null;
+    return validScenarios.reduce((best, s) =>
       s.summary.equivalentNominalAPR < best.summary.equivalentNominalAPR ? s : best
     ).id;
   }, [scenarios]);
@@ -164,10 +167,14 @@ export const ToolsAndCompareTab: React.FC<ToolsAndCompareTabProps> = ({
                         {formatPercent(sc.summary.nominalRate, digits, 1)}
                       </td>
                       <td className="py-3 px-4 font-bold text-teal-700 dark:text-teal-400">
-                        {formatPercent(sc.summary.equivalentNominalAPR, digits, 2)}
+                        {sc.summary.aprValid === false || sc.summary.netCashReceived <= 0
+                          ? 'نامعتبر'
+                          : formatPercent(sc.summary.equivalentNominalAPR, digits, 2)}
                       </td>
                       <td className="py-3 px-4">
-                        {formatPercent(sc.summary.effectiveAnnualRate, digits, 2)}
+                        {sc.summary.aprValid === false || sc.summary.netCashReceived <= 0
+                          ? '—'
+                          : formatPercent(sc.summary.effectiveAnnualRate, digits, 2)}
                       </td>
                       <td className="py-3 px-4 font-semibold">
                         {formatMoney(sc.summary.regularInstallment, unit, digits)}
@@ -249,6 +256,16 @@ export const ToolsAndCompareTab: React.FC<ToolsAndCompareTabProps> = ({
                 {formatMoney(earlyRes.interestSaved, unit, digits, true)}
               </p>
             </div>
+            {earlyRes.feesSaved > 0 && (
+              <div className="col-span-2 flex justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <span className="text-slate-500 dark:text-slate-400">
+                  کارمزد / بیمه ماهانه حذف‌شده با تسویه زودتر
+                </span>
+                <strong className="text-teal-700 dark:text-teal-400">
+                  {formatMoney(earlyRes.feesSaved, unit, digits, true)}
+                </strong>
+              </div>
+            )}
           </div>
         </div>
 
@@ -306,14 +323,26 @@ export const ToolsAndCompareTab: React.FC<ToolsAndCompareTabProps> = ({
               معمولاً برابر با نرخ سود قرارداد + ۶٪ جریمه به صورت روزشمار
             </p>
           </div>
-          <MoneyInput
-            label="مبلغ قسط معوقه"
-            value={overdueAmt}
-            onChange={setOverdueAmt}
-            unit={unit}
-            digits={digits}
-            showWords={false}
-          />
+          <div className="space-y-1.5">
+            <MoneyInput
+              label="مبلغ قسط معوقه"
+              value={overdueAmt}
+              onChange={setOverdueAmt}
+              unit={unit}
+              digits={digits}
+              showWords={false}
+            />
+            {currentResult.regularInstallment > 0 &&
+              Math.round(currentResult.regularInstallment) !== Math.round(overdueAmt) && (
+                <button
+                  type="button"
+                  onClick={() => setOverdueAmt(Math.round(currentResult.regularInstallment))}
+                  className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                >
+                  اعمال قسط فعلی ({formatMoney(currentResult.regularInstallment, unit, digits, true)})
+                </button>
+              )}
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">

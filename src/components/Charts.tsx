@@ -16,59 +16,57 @@ interface BreakdownProps {
 }
 
 export const PaymentBreakdownBar: React.FC<BreakdownProps> = ({ result, unit, digits }) => {
-  const total = Math.max(1, result.totalPaidAll);
-  const netPct = Math.max(0, (Math.max(0, result.netCashReceived) / total) * 100);
-  const atPurchasePct = Math.max(0, (Math.max(0, result.paidAtPurchase) / total) * 100);
-  const bankIntPct = Math.max(0, (result.totalInterestBank / total) * 100);
   const markupAmount = Math.max(0, result.marketPriceDiff);
-  const markupPct = Math.max(0, (markupAmount / total) * 100);
-  const scorePct = Math.max(0, (result.scoreCost / total) * 100);
-  const feesPct = Math.max(0, ((result.otherUpfrontFees + result.totalMonthlyFees) / total) * 100);
+  const scoreCostPositive = Math.max(0, result.scoreCost);
+  const marketSaving = result.marketPriceDiff < 0 ? Math.abs(result.marketPriceDiff) : 0;
 
-  const items = [
+  const rawItems = [
     {
       label: result.marketPriceDiff !== 0 ? 'ارزش نقدی کالا (خالص)' : 'مبلغ خالص دریافتی',
       amount: Math.max(0, result.netCashReceived),
-      pct: netPct,
       barClass: 'bg-emerald-600 dark:bg-emerald-500',
       swatchClass: 'bg-emerald-600 dark:bg-emerald-500',
     },
     {
       label: 'قسط اول (زمان خرید)',
       amount: Math.max(0, result.paidAtPurchase),
-      pct: atPurchasePct,
       barClass: 'bg-blue-600 dark:bg-blue-500',
       swatchClass: 'bg-blue-600 dark:bg-blue-500',
     },
     {
       label: 'سود و کارمزد بانک / پلتفرم',
-      amount: result.totalInterestBank,
-      pct: bankIntPct,
+      amount: Math.max(0, result.totalInterestBank),
       barClass: 'bg-violet-600 dark:bg-violet-500',
       swatchClass: 'bg-violet-600 dark:bg-violet-500',
     },
     {
       label: 'اختلاف قیمت با بازار نقد',
       amount: markupAmount,
-      pct: markupPct,
       barClass: 'bg-orange-500 dark:bg-orange-400',
       swatchClass: 'bg-orange-500 dark:bg-orange-400',
     },
     {
       label: result.depositLockInfo ? 'هزینه فرصت مسدودی سپرده' : 'هزینه خرید امتیاز / اوراق',
-      amount: result.scoreCost,
-      pct: scorePct,
+      amount: scoreCostPositive,
       barClass: 'bg-amber-400 dark:bg-amber-300',
       swatchClass: 'bg-amber-400 dark:bg-amber-300',
     },
     {
       label: 'سایر کارمزدها و بیمه',
-      amount: result.otherUpfrontFees + result.totalMonthlyFees,
-      pct: feesPct,
+      amount: Math.max(0, result.otherUpfrontFees + result.totalMonthlyFees),
       barClass: 'bg-rose-600 dark:bg-rose-500',
       swatchClass: 'bg-rose-600 dark:bg-rose-500',
     },
   ].filter((item) => item.amount > 0);
+
+  const segmentSum = Math.max(
+    1,
+    rawItems.reduce((sum, item) => sum + item.amount, 0)
+  );
+  const items = rawItems.map((item) => ({
+    ...item,
+    pct: Math.max(0, (item.amount / segmentSum) * 100),
+  }));
 
   return (
     <div className="space-y-4">
@@ -110,6 +108,13 @@ export const PaymentBreakdownBar: React.FC<BreakdownProps> = ({ result, unit, di
           </div>
         ))}
       </div>
+
+      {marketSaving > 0 && (
+        <p className="text-xs text-emerald-700 dark:text-emerald-400 tabular-nums">
+          قیمت این طرح{' '}
+          <strong>{formatMoney(marketSaving, unit, digits, true)}</strong> از قیمت نقدی بازار پایین‌تر است؛ بنابراین سهم اجزا بر اساس مجموع اقلام مثبت نمایش داده شده است.
+        </p>
+      )}
     </div>
   );
 };
@@ -120,6 +125,7 @@ interface RateComparisonProps {
   equivalentAPR: number;
   effectiveAnnualRate: number;
   benchmarkRate: number;
+  aprValid?: boolean;
   digits: DigitMode;
 }
 
@@ -129,14 +135,15 @@ export const RateComparisonChart: React.FC<RateComparisonProps> = ({
   equivalentAPR,
   effectiveAnnualRate,
   benchmarkRate,
+  aprValid = true,
   digits,
 }) => {
   const maxVal = Math.max(
     10,
     nominalRate,
     bankOnlyAPR,
-    equivalentAPR,
-    effectiveAnnualRate,
+    aprValid ? equivalentAPR : 0,
+    aprValid ? effectiveAnnualRate : 0,
     benchmarkRate
   ) * 1.12;
 
@@ -144,6 +151,7 @@ export const RateComparisonChart: React.FC<RateComparisonProps> = ({
     {
       label: 'نرخ اسمی روی قرارداد',
       value: nominalRate,
+      valid: true,
       color: 'bg-slate-400 dark:bg-slate-500',
       text: 'text-slate-700 dark:text-slate-300',
     },
@@ -152,6 +160,7 @@ export const RateComparisonChart: React.FC<RateComparisonProps> = ({
           {
             label: 'نرخ واقعی فقط بانک (بدون امتیاز)',
             value: bankOnlyAPR,
+            valid: true,
             color: 'bg-sky-600 dark:bg-sky-500',
             text: 'text-sky-700 dark:text-sky-300',
           },
@@ -160,18 +169,29 @@ export const RateComparisonChart: React.FC<RateComparisonProps> = ({
     {
       label: 'نرخ معادل واقعی با امتیاز (APR)',
       value: equivalentAPR,
+      valid: aprValid,
       color: equivalentAPR > benchmarkRate ? 'bg-amber-600 dark:bg-amber-500' : 'bg-teal-600 dark:bg-teal-500',
-      text: equivalentAPR > benchmarkRate ? 'text-amber-700 dark:text-amber-300' : 'text-teal-700 dark:text-teal-300',
+      text: !aprValid
+        ? 'text-slate-500 dark:text-slate-400'
+        : equivalentAPR > benchmarkRate
+        ? 'text-amber-700 dark:text-amber-300'
+        : 'text-teal-700 dark:text-teal-300',
     },
     {
       label: 'نرخ مؤثر سالانه مرکب (EAR)',
       value: effectiveAnnualRate,
+      valid: aprValid,
       color: effectiveAnnualRate > benchmarkRate + 3 ? 'bg-rose-600 dark:bg-rose-500' : 'bg-teal-800 dark:bg-teal-400',
-      text: effectiveAnnualRate > benchmarkRate + 3 ? 'text-rose-700 dark:text-rose-300' : 'text-teal-800 dark:text-teal-300',
+      text: !aprValid
+        ? 'text-slate-500 dark:text-slate-400'
+        : effectiveAnnualRate > benchmarkRate + 3
+        ? 'text-rose-700 dark:text-rose-300'
+        : 'text-teal-800 dark:text-teal-300',
     },
     {
       label: 'نرخ معیار (سود سپرده / تورم)',
       value: benchmarkRate,
+      valid: true,
       color: 'bg-slate-300 dark:bg-slate-700',
       text: 'text-slate-500 dark:text-slate-400',
     },
@@ -190,20 +210,24 @@ export const RateComparisonChart: React.FC<RateComparisonProps> = ({
 
       <div className="space-y-3">
         {rows.map((r) => {
-          const widthPct = Math.min(100, Math.max(1.5, (Math.max(0, r.value) / maxVal) * 100));
+          const widthPct = r.valid
+            ? Math.min(100, Math.max(1.5, (Math.max(0, r.value) / maxVal) * 100))
+            : 0;
           return (
             <div key={r.label} className="space-y-1">
               <div className="flex items-center justify-between text-xs gap-2">
                 <span className="text-slate-600 dark:text-slate-300">{r.label}</span>
                 <span className={`font-bold tabular-nums ${r.text}`}>
-                  {formatPercent(r.value, digits, 2)}
+                  {r.valid ? formatPercent(r.value, digits, 2) : 'نامشخص'}
                 </span>
               </div>
               <div className="h-2.5 w-full rounded bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                <div
-                  className={`h-full rounded transition-all duration-300 ${r.color}`}
-                  style={{ width: `${widthPct}%` }}
-                />
+                {r.valid && (
+                  <div
+                    className={`h-full rounded transition-all duration-300 ${r.color}`}
+                    style={{ width: `${widthPct}%` }}
+                  />
+                )}
               </div>
             </div>
           );

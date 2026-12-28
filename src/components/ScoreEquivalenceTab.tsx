@@ -48,7 +48,9 @@ export const ScoreEquivalenceTab: React.FC<ScoreEquivalenceTabProps> = ({
     input.amount > 0 ? (resolveScoreCost(input) / input.amount) * 100 : 0;
 
   const isWorthIt =
-    !result.hasNegativeCashFlowError && result.equivalentNominalAPR <= targetRate;
+    !result.hasNegativeCashFlowError &&
+    result.aprValid &&
+    result.equivalentNominalAPR <= targetRate;
 
   const update = (patch: Partial<LoanInput>) => onChange({ ...input, ...patch });
 
@@ -309,6 +311,10 @@ export const ScoreEquivalenceTab: React.FC<ScoreEquivalenceTabProps> = ({
                   <p className="text-xl font-bold text-rose-600 mt-1">
                     هزینه خرید امتیاز از مبلغ وام بیشتر یا برابر آن است.
                   </p>
+                ) : !result.aprValid ? (
+                  <p className="text-xl font-bold text-amber-700 dark:text-amber-400 mt-1">
+                    نرخ واقعی معتبر برای این ترکیب قابل محاسبه نیست.
+                  </p>
                 ) : (
                   <div className="flex flex-wrap items-baseline gap-3 mt-1.5">
                     <span className="text-4xl font-extrabold text-teal-700 dark:text-teal-400 tabular-nums">
@@ -321,36 +327,52 @@ export const ScoreEquivalenceTab: React.FC<ScoreEquivalenceTabProps> = ({
                 )}
               </div>
 
-              <div
-                className={`text-xs font-bold px-3 py-1.5 rounded-lg ${
-                  isWorthIt
-                    ? 'bg-teal-50 text-teal-800 dark:bg-teal-950/60 dark:text-teal-300'
-                    : 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                }`}
-              >
-                {isWorthIt
-                  ? `ارزشمندتر از معیار ${formatPercent(targetRate, digits, 1)}`
-                  : `گران‌تر از معیار ${formatPercent(targetRate, digits, 1)}`}
-              </div>
+              {!result.hasNegativeCashFlowError && result.aprValid && (
+                <div
+                  className={`text-xs font-bold px-3 py-1.5 rounded-lg ${
+                    isWorthIt
+                      ? 'bg-teal-50 text-teal-800 dark:bg-teal-950/60 dark:text-teal-300'
+                      : 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                  }`}
+                >
+                  {isWorthIt
+                    ? `ارزشمندتر از معیار ${formatPercent(targetRate, digits, 1)}`
+                    : `گران‌تر از معیار ${formatPercent(targetRate, digits, 1)}`}
+                </div>
+              )}
             </div>
+
+            {result.cashFlowWarnings && result.cashFlowWarnings.length > 0 && (
+              <div className="rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200 leading-relaxed space-y-1">
+                {result.cashFlowWarnings.map((w) => (
+                  <p key={w}>{w}</p>
+                ))}
+              </div>
+            )}
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 border-t border-slate-100 dark:border-slate-800">
               <div>
                 <p className="text-xs text-slate-500 dark:text-slate-400">نرخ مؤثر مرکب (EAR)</p>
                 <p className="text-lg font-bold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
-                  {formatPercent(result.effectiveAnnualRate, digits, 2)}
+                  {result.aprValid && !result.hasNegativeCashFlowError
+                    ? formatPercent(result.effectiveAnnualRate, digits, 2)
+                    : '—'}
                 </p>
               </div>
               <div>
                 <p className="text-xs text-slate-500 dark:text-slate-400">معادل نرخ قدیم (ساده)</p>
                 <p className="text-lg font-bold text-slate-900 dark:text-slate-100 tabular-nums mt-0.5">
-                  {formatPercent(result.equivalentSimpleRate, digits, 2)}
+                  {!result.hasNegativeCashFlowError
+                    ? formatPercent(result.equivalentSimpleRate, digits, 2)
+                    : '—'}
                 </p>
               </div>
               <div>
                 <p className="text-xs text-slate-500 dark:text-slate-400">افزایش نرخ به خاطر امتیاز</p>
                 <p className="text-lg font-bold text-amber-700 dark:text-amber-400 tabular-nums mt-0.5">
-                  +{formatPercent(Math.max(0, result.scoreRatePremium), digits, 2)}
+                  {result.aprValid && !result.hasNegativeCashFlowError
+                    ? `+${formatPercent(Math.max(0, result.scoreRatePremium), digits, 2)}`
+                    : '—'}
                 </p>
               </div>
               <div>
@@ -414,7 +436,7 @@ export const ScoreEquivalenceTab: React.FC<ScoreEquivalenceTabProps> = ({
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs tabular-nums">
               {sensitivity.map((row) => {
-                const good = row.apr <= targetRate;
+                const good = row.valid && row.apr <= targetRate;
                 const isSelected = Math.abs(row.scorePercent - currentScorePct) < 0.6;
                 return (
                   <tr
@@ -436,16 +458,24 @@ export const ScoreEquivalenceTab: React.FC<ScoreEquivalenceTabProps> = ({
                       {formatMoney(row.netCashReceived, unit, digits)}
                     </td>
                     <td className="py-2.5 px-4 font-bold text-teal-700 dark:text-teal-400">
-                      {formatPercent(row.apr, digits, 2)}
+                      {row.valid ? formatPercent(row.apr, digits, 2) : 'نامعتبر'}
                     </td>
                     <td className="py-2.5 px-4 text-slate-800 dark:text-slate-200">
-                      {formatPercent(row.ear, digits, 2)}
+                      {row.valid ? formatPercent(row.ear, digits, 2) : '—'}
                     </td>
                     <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400">
-                      {formatPercent(row.simple, digits, 2)}
+                      {row.netCashReceived > 0 ? formatPercent(row.simple, digits, 2) : '—'}
                     </td>
-                    <td className={`py-2.5 px-4 font-semibold ${good ? 'text-teal-700 dark:text-teal-400' : 'text-rose-600 dark:text-rose-400'}`}>
-                      {good ? 'مقرون‌به‌صرفه' : 'گران‌تر از معیار'}
+                    <td
+                      className={`py-2.5 px-4 font-semibold ${
+                        !row.valid
+                          ? 'text-slate-500 dark:text-slate-400'
+                          : good
+                          ? 'text-teal-700 dark:text-teal-400'
+                          : 'text-rose-600 dark:text-rose-400'
+                      }`}
+                    >
+                      {!row.valid ? 'نامعتبر' : good ? 'مقرون‌به‌صرفه' : 'گران‌تر از معیار'}
                     </td>
                   </tr>
                 );

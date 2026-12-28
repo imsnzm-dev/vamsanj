@@ -59,6 +59,9 @@ export interface LoanInput {
   lockMonthsAfter: number;     // مدت مسدودی پس از دریافت وام (در حالت دلخواه)
   lockOpportunityRate: number; // نرخ سود سالانه بانک مدنظر (مثلاً ۲۳ یا ۳۵ درصد)
   lockResalatMode: boolean;    // فعال‌سازی راهنمای فرمول واقعی بانک رسالت
+  lockDepositOwnRate?: number; // سود سالانه خود سپرده مسدودی (پیش‌فرض ۰٪ برای قرض‌الحسنه)
+  lockDepositInterestWithdrawable?: boolean; // آیا سود خود سپرده ماهانه قابل برداشت است؟
+  lockCompoundingMode?: 'simple' | 'compound'; // روش محاسبه هزینه فرصت (پیش‌فرض ساده)
 
   // هزینه‌های جانبی و سپرده مسدودی
   upfrontFee: number;          // تشکیل پرونده، اعتبارسنجی، سفته، تمبر، ضامن
@@ -131,6 +134,10 @@ export interface LoanResult {
 
   totalDurationMonths: number;
   hasNegativeCashFlowError: boolean;
+  aprValid: boolean;
+  irrReason?: IRRInvalidReason;
+  hasMultipleIRRRoots?: boolean;
+  cashFlowWarnings?: string[];
 
   depositLockInfo?: {
     depositAmount: number;
@@ -138,12 +145,31 @@ export interface LoanResult {
     monthsAfter: number;
     totalLockMonths: number;
     opportunityRate: number;
+    depositOwnRate: number;
+    depositInterestWithdrawable: boolean;
+    compoundingMode: 'simple' | 'compound';
     monthlyLostProfit: number;
     lostProfitBefore: number;
     lostProfitAfter: number;
-    totalLostProfit: number;
+    earnedDepositInterest: number;
+    totalLostProfit: number; // net lost profit after subtracting any deposit own interest
+    grossLostProfit: number; // gross forgone profit before deposit own interest
     resalatMode: boolean;
   };
+}
+
+export type IRRInvalidReason =
+  | 'empty'
+  | 'no_sign_change'
+  | 'no_root'
+  | 'non_finite';
+
+export interface IRRSolveResult {
+  rate: number;                // نرخ ماهانه اعشاری (مثلاً 0.02 یعنی ۲٪ ماهانه)
+  valid: boolean;              // آیا نرخ معتبر عددی پیدا شد؟
+  multipleRoots: boolean;      // آیا بیش از یک ریشه در بازه (0, 5.0] وجود دارد؟
+  descartesSignChanges: number;
+  reason?: IRRInvalidReason;
 }
 
 export type PresetCategoryId = 'fintech' | 'qarz' | 'bank';
@@ -618,13 +644,13 @@ export const PRESET_PLATFORMS: PresetPlatform[] = [
     id: 'resalat_group',
     category: 'qarz',
     name: 'بانک رسالت',
-    note: 'در فرمول رسمی رسالت، به ازای هر ماه خواب سپرده ۲۰٪ وام ۱۰ ماهه تعلق می‌گیرد (۵ ماه خواب سپرده = وام ۱۰ ماهه هم‌اندازه پولتان). هر دو حالت مسدودی سپرده و خرید امتیاز آماده در دسترس است.',
+    note: 'برآورد رایج رسالت (تخمینی و نیازمند بررسی با بخشنامه رسمی): به ازای هر ماه خواب سپرده حدود ۲۰٪ وام ۱۰ ماهه در نظر گرفته شده است (۵ ماه خواب = ۱۰۰٪ وام ۱۰ ماهه). هر دو حالت مسدودی سپرده و خرید امتیاز آماده قابل ویرایش است.',
     variants: [
       {
         id: 'resalat_lock',
-        name: 'مسدودی و امتیاز (فرمول واقعی)',
+        name: 'مسدودی و امتیاز (برآورد تخمینی)',
         bank: 'بانک رسالت',
-        summary: '۱۰۰ م · ۲٪ · ۱۰ ماهه · ۵ ماه خواب سپرده',
+        summary: '۱۰۰ م · ۲٪ · ۱۰ ماهه · ۵ ماه خواب سپرده (تخمینی)',
         config: {
           title: 'قرض‌الحسنه رسالت (با مسدودی سپرده)',
           amount: 100_000_000,
@@ -939,19 +965,22 @@ export function calculateResalatEstimate(
   depositAmount: number,
   waitMonths: number
 ) {
-  const n = Math.max(1, Math.round(installmentCount));
-  const w = Math.max(1, waitMonths);
+  const safeLoan = Math.max(0, Number.isFinite(loanAmount) ? loanAmount : 0);
+  const safeDeposit = Math.max(0, Number.isFinite(depositAmount) ? depositAmount : 0);
+  const n = Math.max(1, Math.round(Number.isFinite(installmentCount) ? installmentCount : 1));
+  const w = Math.max(0, Number.isFinite(waitMonths) ? waitMonths : 0);
   const coeffPerMonth = getResalatMonthlyCoefficient(n);
-  const score10Month = (Math.max(0, loanAmount) * n) / 10;
-  const depositNeededForLoan = coeffPerMonth > 0 ? loanAmount / (coeffPerMonth * w) : 0;
+  const score10Month = (safeLoan * n) / 10;
+  const depositNeededForLoan =
+    coeffPerMonth > 0 && w > 0 ? safeLoan / (coeffPerMonth * w) : 0;
   const waitMonthsForEqualLoan =
     coeffPerMonth > 0 ? Math.ceil((1 / coeffPerMonth) * 10) / 10 : 0;
-  const maxLoanFromDeposit = depositAmount * coeffPerMonth * w;
-  const depositFor10MoIn5Months = loanAmount; // In Resalat: 10-mo loan = 100% of 5-month deposit
-  const max10MonthLoanFromDeposit = depositAmount * 0.2 * w;
+  const maxLoanFromDeposit = safeDeposit * coeffPerMonth * w;
+  const depositFor10MoIn5Months = safeLoan; // در رسالت: وام ۱۰ ماهه = ۱۰۰٪ سپرده ۵ ماهه
+  const max10MonthLoanFromDeposit = safeDeposit * 0.2 * w;
   const exactMonthsForDepositToMatchLoan =
-    depositAmount > 0 && coeffPerMonth > 0
-      ? Math.ceil((loanAmount / (depositAmount * coeffPerMonth)) * 10) / 10
+    safeDeposit > 0 && coeffPerMonth > 0
+      ? Math.ceil((safeLoan / (safeDeposit * coeffPerMonth)) * 10) / 10
       : 0;
 
   return {
@@ -966,28 +995,115 @@ export function calculateResalatEstimate(
   };
 }
 
+/**
+ * Shared monthly opportunity-cost stream builder for both deposit_lock and calculateDepositLoan.
+ * Positive values in `netLostByMonth[m]` mean the borrower loses money at month m relative to the alternative account.
+ */
+function buildDepositOpportunityStream(params: {
+  depositAmount: number;
+  monthsBefore: number;
+  monthsAfter: number;
+  opportunityRate: number;
+  depositOwnRate: number;
+  depositInterestWithdrawable: boolean;
+  compoundingMode: 'simple' | 'compound';
+}) {
+  const d = Math.max(0, Number.isFinite(params.depositAmount) ? params.depositAmount : 0);
+  const mb = Math.max(0, Math.min(600, Math.round(params.monthsBefore || 0)));
+  const ma = Math.max(0, Math.min(600, Math.round(params.monthsAfter || 0)));
+  const totalLockMonths = mb + ma;
+  const rOpp = Math.max(0, Number.isFinite(params.opportunityRate) ? params.opportunityRate : 0) / 1200;
+  const rDep = Math.max(0, Number.isFinite(params.depositOwnRate) ? params.depositOwnRate : 0) / 1200;
+  const isCompound = params.compoundingMode === 'compound';
+
+  const grossLostByMonth = new Array<number>(totalLockMonths + 1).fill(0);
+  const earnedByMonth = new Array<number>(totalLockMonths + 1).fill(0);
+
+  let oppBal = d;
+  let depBal = d;
+  let grossLostBefore = 0;
+  let grossLostAfter = 0;
+  let earnedTotal = 0;
+
+  for (let m = 1; m <= totalLockMonths; m++) {
+    const oppMonth = isCompound ? oppBal * rOpp : d * rOpp;
+    if (isCompound) oppBal += oppMonth;
+    grossLostByMonth[m] = oppMonth;
+    if (m <= mb) grossLostBefore += oppMonth;
+    else grossLostAfter += oppMonth;
+
+    if (rDep > 0) {
+      if (params.depositInterestWithdrawable) {
+        const depMonth = d * rDep;
+        earnedByMonth[m] = depMonth;
+        earnedTotal += depMonth;
+      } else {
+        const depMonth = isCompound ? depBal * rDep : d * rDep;
+        if (isCompound) depBal += depMonth;
+        earnedTotal += depMonth;
+      }
+    }
+  }
+
+  // Non-withdrawable deposit interest is paid back to borrower as a single inflow when released
+  if (rDep > 0 && !params.depositInterestWithdrawable && totalLockMonths > 0) {
+    earnedByMonth[totalLockMonths] += earnedTotal;
+  }
+
+  const grossLostTotal = grossLostBefore + grossLostAfter;
+  const netLostTotal = grossLostTotal - earnedTotal;
+  const monthlyLostSimple = d * rOpp;
+  const monthlyNetAverage = totalLockMonths > 0 ? netLostTotal / totalLockMonths : 0;
+
+  return {
+    depositAmount: d,
+    monthsBefore: mb,
+    monthsAfter: ma,
+    totalLockMonths,
+    rOpp,
+    rDep,
+    grossLostByMonth,
+    earnedByMonth,
+    grossLostBefore,
+    grossLostAfter,
+    grossLostTotal,
+    earnedTotal,
+    netLostTotal,
+    monthlyLostSimple,
+    monthlyNetAverage,
+  };
+}
+
 export function resolveScoreCost(input: LoanInput): number {
   if (input.scoreCostMode === 'deposit_lock') {
-    const d = Math.max(0, input.lockDepositAmount || 0);
-    const mBefore = Math.max(0, Math.round(input.lockMonthsBefore || 0));
-    const totalLoanMonths =
-      (input.graceMode === 'none' ? 0 : Math.max(0, Math.round(input.graceMonths || 0))) +
-      Math.max(1, Math.round(input.installmentCount || 1)) *
-        Math.max(1, Math.round(input.intervalMonths || 1));
+    const grace =
+      input.graceMode === 'none' ? 0 : Math.max(0, Math.min(60, Math.round(input.graceMonths || 0)));
+    const n = Math.max(1, Math.min(600, Math.round(input.installmentCount || 1)));
+    const k = Math.max(1, Math.min(24, Math.round(input.intervalMonths || 1)));
+    const firstAtZero = Boolean(input.firstInstallmentAtPurchase) && grace === 0;
+    const totalLoanMonths = grace + (firstAtZero ? Math.max(0, n - 1) * k : n * k);
     const mAfter =
       input.lockAfterMode === 'none'
         ? 0
         : input.lockAfterMode === 'full_term'
         ? totalLoanMonths
         : Math.max(0, Math.round(input.lockMonthsAfter || 0));
-    const monthlyOpp = (d * Math.max(0, input.lockOpportunityRate || 0)) / 1200;
-    return monthlyOpp * (mBefore + mAfter);
+    const stream = buildDepositOpportunityStream({
+      depositAmount: input.lockDepositAmount || 0,
+      monthsBefore: input.lockMonthsBefore || 0,
+      monthsAfter: mAfter,
+      opportunityRate: input.lockOpportunityRate || 0,
+      depositOwnRate: input.lockDepositOwnRate || 0,
+      depositInterestWithdrawable: Boolean(input.lockDepositInterestWithdrawable),
+      compoundingMode: input.lockCompoundingMode === 'compound' ? 'compound' : 'simple',
+    });
+    return stream.netLostTotal;
   }
   if (input.scoreCostMode === 'percent') {
-    return Math.max(0, (input.amount * input.scoreCostPercent) / 100);
+    return Math.max(0, (Math.max(0, input.amount) * Math.max(0, input.scoreCostPercent)) / 100);
   }
   if (input.scoreCostMode === 'units') {
-    return Math.max(0, input.scoreUnitCount * input.scoreUnitPrice);
+    return Math.max(0, Math.max(0, input.scoreUnitCount) * Math.max(0, input.scoreUnitPrice));
   }
   return Math.max(0, input.scoreCostAmount);
 }
@@ -1003,30 +1119,59 @@ export function calcAnnuityPayment(principal: number, periodicRate: number, n: n
 }
 
 /**
- * Exact monthly IRR solver for arbitrary cash flow vector (indexed by month 0..T).
+ * Detailed monthly IRR solver for arbitrary cash flow vectors (indexed by month 0..T).
  * Positive value = cash received by borrower; Negative value = cash paid by borrower.
- * Uses robust bracketed bisection with Newton refinement.
+ * Scans r >= 0 first with a fine progressive grid so non-conventional cash flows
+ * (deposit_lock [-, +, -] and blocked holdback [+, -, +]) never pick bogus negative roots
+ * or silently return 0%. Also reports multipleRoots when >= 2 roots appear in (0, 5.0].
  */
-export function solveMonthlyIRR(cashFlowsByMonth: number[]): number {
-  // Trim trailing zeros
+export function solveMonthlyIRRDetailed(cashFlowsByMonth: number[]): IRRSolveResult {
+  if (!Array.isArray(cashFlowsByMonth) || cashFlowsByMonth.length === 0) {
+    return { rate: 0, valid: false, multipleRoots: false, descartesSignChanges: 0, reason: 'empty' };
+  }
+
+  for (const v of cashFlowsByMonth) {
+    if (!Number.isFinite(v)) {
+      return { rate: 0, valid: false, multipleRoots: false, descartesSignChanges: 0, reason: 'non_finite' };
+    }
+  }
+
+  // Trim trailing near-zero flows
   let lastIdx = cashFlowsByMonth.length - 1;
   while (lastIdx > 0 && Math.abs(cashFlowsByMonth[lastIdx]) < 1e-6) {
     lastIdx--;
   }
-  if (lastIdx <= 0) return 0;
+  if (lastIdx <= 0) {
+    return { rate: 0, valid: false, multipleRoots: false, descartesSignChanges: 0, reason: 'no_sign_change' };
+  }
 
+  // Count sign changes (Descartes' rule)
   let hasPos = false;
   let hasNeg = false;
+  let lastSign = 0;
+  let signChanges = 0;
+  let scaleMax = 0;
   for (let i = 0; i <= lastIdx; i++) {
-    if (cashFlowsByMonth[i] > 1e-6) hasPos = true;
-    if (cashFlowsByMonth[i] < -1e-6) hasNeg = true;
+    const cf = cashFlowsByMonth[i];
+    if (Math.abs(cf) > scaleMax) scaleMax = Math.abs(cf);
+    if (cf > 1e-6) {
+      hasPos = true;
+      if (lastSign < 0) signChanges++;
+      lastSign = 1;
+    } else if (cf < -1e-6) {
+      hasNeg = true;
+      if (lastSign > 0) signChanges++;
+      lastSign = -1;
+    }
   }
-  if (!hasPos || !hasNeg) return 0;
+  if (!hasPos || !hasNeg || scaleMax === 0) {
+    return { rate: 0, valid: false, multipleRoots: false, descartesSignChanges: signChanges, reason: 'no_sign_change' };
+  }
 
   const npv = (r: number): number => {
-    let total = 0;
     const onePlusR = 1 + r;
-    if (onePlusR <= 0) return Infinity;
+    if (onePlusR <= 1e-6) return NaN;
+    let total = 0;
     let denom = 1;
     for (let t = 0; t <= lastIdx; t++) {
       const cf = cashFlowsByMonth[t];
@@ -1039,42 +1184,126 @@ export function solveMonthlyIRR(cashFlowsByMonth: number[]): number {
     return total;
   };
 
-  // Search for sign change between -0.5 and 5.0 monthly rate
-  let low = -0.2;
-  let high = 0.05;
-  let fLow = npv(low);
-  let fHigh = npv(high);
+  const tolZero = Math.max(1e-6, scaleMax * 1e-10);
 
-  // Expand high bracket up to 500% monthly (astronomical loans)
-  while (fLow * fHigh > 0 && high < 5.0) {
-    high *= 1.8;
-    fHigh = npv(high);
-  }
-  // If still same sign, try smaller low
-  if (fLow * fHigh > 0) {
-    low = -0.9;
-    fLow = npv(low);
-  }
-  if (fLow * fHigh > 0) {
-    return 0;
+  const bisect = (a: number, b: number, faInit: number): number => {
+    let low = a;
+    let high = b;
+    let fLow = faInit;
+    for (let iter = 0; iter < 120; iter++) {
+      const mid = (low + high) / 2;
+      const fMid = npv(mid);
+      if (!Number.isFinite(fMid)) return mid;
+      if (Math.abs(fMid) < tolZero || Math.abs(high - low) < 1e-11) {
+        return mid;
+      }
+      if (fLow * fMid <= 0) {
+        high = mid;
+      } else {
+        low = mid;
+        fLow = fMid;
+      }
+    }
+    return (low + high) / 2;
+  };
+
+  const f0 = npv(0);
+  const posGrid: number[] = [0];
+  for (let r = 0.001; r <= 0.15 + 1e-9; r += 0.001) posGrid.push(Number(r.toFixed(6)));
+  for (let r = 0.155; r <= 0.5 + 1e-9; r += 0.005) posGrid.push(Number(r.toFixed(6)));
+  for (let r = 0.52; r <= 2.0 + 1e-9; r += 0.02) posGrid.push(Number(r.toFixed(6)));
+  for (let r = 2.05; r <= 5.0 + 1e-9; r += 0.05) posGrid.push(Number(r.toFixed(6)));
+
+  const brackets: Array<[number, number, number]> = [];
+  let prevR = posGrid[0];
+  let prevF = f0;
+  for (let i = 1; i < posGrid.length; i++) {
+    const r = posGrid[i];
+    const f = npv(r);
+    if (!Number.isFinite(f) || !Number.isFinite(prevF)) {
+      prevR = r;
+      prevF = f;
+      continue;
+    }
+    if (Math.abs(prevF) <= tolZero) {
+      if (brackets.length === 0 || brackets[brackets.length - 1][1] < prevR) {
+        brackets.push([prevR, prevR, 0]);
+      }
+    } else if (Math.abs(f) <= tolZero) {
+      if (brackets.length === 0 || brackets[brackets.length - 1][1] < r) {
+        brackets.push([r, r, 0]);
+      }
+    } else if (prevF * f < 0) {
+      brackets.push([prevR, r, prevF]);
+    }
+    prevR = r;
+    prevF = f;
   }
 
-  // Bisection to high precision (1e-11)
-  for (let iter = 0; iter < 120; iter++) {
-    const mid = (low + high) / 2;
-    const fMid = npv(mid);
-    if (Math.abs(fMid) < 1e-9 || Math.abs(high - low) < 1e-11) {
-      return mid;
-    }
-    if (fLow * fMid <= 0) {
-      high = mid;
-      fHigh = fMid;
-    } else {
-      low = mid;
-      fLow = fMid;
+  // If r=0 is an exact root AND there are no strictly positive roots, return 0 cleanly
+  if (Math.abs(f0) <= tolZero) {
+    const positiveBrackets = brackets.filter((b) => b[1] > 0);
+    return {
+      rate: 0,
+      valid: true,
+      multipleRoots: positiveBrackets.length >= 1,
+      descartesSignChanges: signChanges,
+    };
+  }
+
+  if (brackets.length > 0) {
+    const [a, b, fa] = brackets[0];
+    const root = a === b ? a : bisect(a, b, fa);
+    return {
+      rate: root,
+      valid: Number.isFinite(root),
+      multipleRoots: brackets.length >= 2,
+      descartesSignChanges: signChanges,
+    };
+  }
+
+  // No root in [0, 5.0]. Only search negative rates if borrower genuinely received more than repaid (f(0) > 0)
+  if (f0 > 0) {
+    const negGrid: number[] = [0];
+    for (let r = -0.001; r >= -0.1 - 1e-9; r -= 0.001) negGrid.push(Number(r.toFixed(6)));
+    for (let r = -0.11; r >= -0.5 - 1e-9; r -= 0.01) negGrid.push(Number(r.toFixed(6)));
+    for (let r = -0.52; r >= -0.95 - 1e-9; r -= 0.02) negGrid.push(Number(r.toFixed(6)));
+
+    let pR = negGrid[0];
+    let pF = f0;
+    for (let i = 1; i < negGrid.length; i++) {
+      const r = negGrid[i];
+      const f = npv(r);
+      if (Number.isFinite(f) && Number.isFinite(pF) && pF * f <= 0) {
+        const root = bisect(r, pR, f);
+        return {
+          rate: root,
+          valid: Number.isFinite(root),
+          multipleRoots: false,
+          descartesSignChanges: signChanges,
+        };
+      }
+      pR = r;
+      pF = f;
     }
   }
-  return (low + high) / 2;
+
+  return {
+    rate: 0,
+    valid: false,
+    multipleRoots: false,
+    descartesSignChanges: signChanges,
+    reason: 'no_root',
+  };
+}
+
+/**
+ * Exact monthly IRR solver returning 0 when no valid root exists (backwards-compatible wrapper).
+ * Prefer solveMonthlyIRRDetailed for user-facing calculations that need validity reporting.
+ */
+export function solveMonthlyIRR(cashFlowsByMonth: number[]): number {
+  const res = solveMonthlyIRRDetailed(cashFlowsByMonth);
+  return res.valid ? res.rate : 0;
 }
 
 /**
@@ -1088,8 +1317,9 @@ function solveGraduatedFirstPayment(
   stepEvery: number,
   mode: 'pct' | 'fixed'
 ): number {
-  if (n <= 0) return 0;
+  if (n <= 0 || principal <= 0) return 0;
   const stepLen = Math.max(1, stepEvery);
+  const safeStep = mode === 'pct' ? Math.max(-50, stepValue) : stepValue;
 
   const endingBalance = (a1: number): number => {
     let bal = principal;
@@ -1097,9 +1327,9 @@ function solveGraduatedFirstPayment(
     for (let i = 1; i <= n; i++) {
       const stepIdx = Math.floor((i - 1) / stepLen);
       if (mode === 'pct') {
-        pmt = a1 * Math.pow(1 + stepValue / 100, stepIdx);
+        pmt = a1 * Math.pow(1 + safeStep / 100, stepIdx);
       } else {
-        pmt = Math.max(0, a1 + stepValue * stepIdx);
+        pmt = Math.max(0, a1 + safeStep * stepIdx);
       }
       const interest = bal * periodicRate;
       bal = bal + interest - pmt;
@@ -1130,18 +1360,31 @@ function solveGraduatedFirstPayment(
  * Main comprehensive loan calculation engine
  */
 export function calculateLoan(input: LoanInput): LoanResult {
-  const P = Math.max(0, input.amount);
-  const R = input.method === 'zero_fee' ? 0 : Math.max(0, input.annualRate);
-  const n = Math.max(1, Math.min(600, Math.round(input.installmentCount)));
-  const k = Math.max(1, Math.min(24, Math.round(input.intervalMonths)));
-  const graceMonths = input.graceMode === 'none' ? 0 : Math.max(0, Math.min(60, Math.round(input.graceMonths)));
+  const P = Number.isFinite(input.amount) ? Math.max(0, input.amount) : 0;
+  const R =
+    input.method === 'zero_fee'
+      ? 0
+      : Number.isFinite(input.annualRate)
+      ? Math.max(0, input.annualRate)
+      : 0;
+  const n = Math.max(1, Math.min(600, Math.round(Number.isFinite(input.installmentCount) ? input.installmentCount : 1)));
+  const k = Math.max(1, Math.min(24, Math.round(Number.isFinite(input.intervalMonths) ? input.intervalMonths : 1)));
+  const graceMonths =
+    input.graceMode === 'none'
+      ? 0
+      : Math.max(0, Math.min(60, Math.round(Number.isFinite(input.graceMonths) ? input.graceMonths : 0)));
   const periodicRate = (R / 1200) * k;
   const monthlyRate = R / 1200;
 
   const scoreCost = resolveScoreCost(input);
-  const otherUpfrontFees = Math.max(0, input.upfrontFee) + Math.max(0, input.insuranceUpfront);
-  const blockedAmount = Math.max(0, (P * Math.min(99, Math.max(0, input.blockedPercent))) / 100);
-  const monthlyFeePerInstallment = Math.max(0, input.monthlyFee);
+  const otherUpfrontFees =
+    Math.max(0, Number.isFinite(input.upfrontFee) ? input.upfrontFee : 0) +
+    Math.max(0, Number.isFinite(input.insuranceUpfront) ? input.insuranceUpfront : 0);
+  const blockedAmount = Math.max(
+    0,
+    (P * Math.min(99, Math.max(0, Number.isFinite(input.blockedPercent) ? input.blockedPercent : 0))) / 100
+  );
+  const monthlyFeePerInstallment = Math.max(0, Number.isFinite(input.monthlyFee) ? input.monthlyFee : 0);
 
   const [todayY, todayM] = getTodayJalali();
   const schedule: ScheduleRow[] = [];
@@ -1301,12 +1544,14 @@ export function calculateLoan(input: LoanInput): LoanResult {
   } else if (input.method === 'qarz_11_1') {
     // Exact Iranian CBI Qarz-ul-Hasaneh rule:
     // Each 12-month cycle: month 1 pays annual commission on opening balance of that year;
-    // remaining months (11 in full year, or remaining - 1 in partial final year) repay principal.
-    const totalMonths = n * k;
+    // remaining months (11 in full year, or remInstallments - 1 in partial final year with >=2 months) repay principal.
+    // Fixed edge cases: n === 1 (commission + principal in single row) and n % 12 === 1 (final lone month pays principal).
     const fullYears = Math.floor(n / 12);
     const remInstallments = n % 12;
     const principalMonthsCount =
-      fullYears * 11 + (remInstallments > 1 ? remInstallments - 1 : 0);
+      n === 1
+        ? 1
+        : fullYears * 11 + (remInstallments === 1 ? 1 : remInstallments > 1 ? remInstallments - 1 : 0);
     const fixedPrincipalSlice =
       principalMonthsCount > 0 ? effectivePrincipal / principalMonthsCount : effectivePrincipal;
 
@@ -1314,11 +1559,40 @@ export function calculateLoan(input: LoanInput): LoanResult {
     let yearIdx = 1;
     while (idx <= n) {
       const monthsInThisCycle = Math.min(12, n - idx + 1);
-      const isCommissionFirst = monthsInThisCycle >= 2 || n === 1;
       const cycleMonthsDuration = monthsInThisCycle * k;
       const annualComm = (remaining * R * cycleMonthsDuration) / 1200;
 
-      if (isCommissionFirst && totalMonths >= 1) {
+      if (n === 1) {
+        const monthNum = graceMonths + k;
+        const [jy, jm] = addMonthsToJalali(todayY, todayM, monthNum);
+        const pSlice = remaining;
+        const pmtTotal = pSlice + annualComm + spreadGracePerInstallment + monthlyFeePerInstallment;
+        remaining = 0;
+        cumulativePaid += pmtTotal;
+        totalInterestBank += annualComm;
+        totalMonthlyFees += monthlyFeePerInstallment;
+        repaymentPayments.push(pmtTotal);
+
+        schedule.push({
+          index: 1,
+          monthNumber: monthNum,
+          jalaliYear: jy,
+          jalaliMonth: jm,
+          isGrace: false,
+          label: 'اصل + کارمزد (تک‌قسطه)',
+          payment: pmtTotal,
+          principal: pSlice,
+          interest: annualComm + spreadGracePerInstallment,
+          fee: monthlyFeePerInstallment,
+          cumulativePaid,
+          remainingBalance: 0,
+        });
+        idx++;
+        break;
+      }
+
+      const isCommissionFirst = monthsInThisCycle >= 2;
+      if (isCommissionFirst) {
         const monthNum = graceMonths + idx * k;
         const [jy, jm] = addMonthsToJalali(todayY, todayM, monthNum);
         const pmtTotal = annualComm + spreadGracePerInstallment + monthlyFeePerInstallment;
@@ -1461,11 +1735,12 @@ export function calculateLoan(input: LoanInput): LoanResult {
   } else if (input.method === 'graduated_pct' || input.method === 'graduated_fixed') {
     const stepMode = input.method === 'graduated_pct' ? 'pct' : 'fixed';
     const stepEvery = Math.max(1, Math.round(input.stepEveryInstallments || 12));
+    const safeStepValue = stepMode === 'pct' ? Math.max(-50, input.stepValue) : input.stepValue;
     const a1 = solveGraduatedFirstPayment(
       effectivePrincipal,
       periodicRate,
       n,
-      input.stepValue,
+      safeStepValue,
       stepEvery,
       stepMode
     );
@@ -1476,8 +1751,8 @@ export function calculateLoan(input: LoanInput): LoanResult {
       const stepIdx = Math.floor((i - 1) / stepEvery);
       const scheduledBase =
         stepMode === 'pct'
-          ? a1 * Math.pow(1 + input.stepValue / 100, stepIdx)
-          : Math.max(0, a1 + input.stepValue * stepIdx);
+          ? a1 * Math.pow(1 + safeStepValue / 100, stepIdx)
+          : Math.max(0, a1 + safeStepValue * stepIdx);
       const interest = remaining * periodicRate;
       const pSlice = i === n ? remaining : scheduledBase - interest;
       const pmtTotal = pSlice + interest + spreadGracePerInstallment + monthlyFeePerInstallment;
@@ -1569,56 +1844,73 @@ export function calculateLoan(input: LoanInput): LoanResult {
 
   let depositLockInfo: LoanResult['depositLockInfo'] = undefined;
   let cashUpfrontScoreCost = scoreCost;
+  let depositLockStream: ReturnType<typeof buildDepositOpportunityStream> | null = null;
 
   if (isDepositLock) {
-    const dAmt = Math.max(0, input.lockDepositAmount || 0);
-    const mBefore = Math.max(0, Math.round(input.lockMonthsBefore || 0));
     const mAfter =
       input.lockAfterMode === 'none'
         ? 0
         : input.lockAfterMode === 'full_term'
         ? totalDurationMonths
         : Math.max(0, Math.round(input.lockMonthsAfter || 0));
-    const oppRate = Math.max(0, input.lockOpportunityRate || 0);
-    const monthlyLost = (dAmt * oppRate) / 1200;
-    const lostBefore = monthlyLost * mBefore;
-    const lostAfter = monthlyLost * mAfter;
-    depositLockInfo = {
-      depositAmount: dAmt,
-      monthsBefore: mBefore,
+    const compMode: 'simple' | 'compound' =
+      input.lockCompoundingMode === 'compound' ? 'compound' : 'simple';
+    const ownRate = Math.max(0, Number.isFinite(input.lockDepositOwnRate) ? input.lockDepositOwnRate! : 0);
+    const withdrawable = Boolean(input.lockDepositInterestWithdrawable);
+
+    depositLockStream = buildDepositOpportunityStream({
+      depositAmount: input.lockDepositAmount || 0,
+      monthsBefore: input.lockMonthsBefore || 0,
       monthsAfter: mAfter,
-      totalLockMonths: mBefore + mAfter,
-      opportunityRate: oppRate,
-      monthlyLostProfit: monthlyLost,
-      lostProfitBefore: lostBefore,
-      lostProfitAfter: lostAfter,
-      totalLostProfit: lostBefore + lostAfter,
+      opportunityRate: input.lockOpportunityRate || 0,
+      depositOwnRate: ownRate,
+      depositInterestWithdrawable: withdrawable,
+      compoundingMode: compMode,
+    });
+
+    depositLockInfo = {
+      depositAmount: depositLockStream.depositAmount,
+      monthsBefore: depositLockStream.monthsBefore,
+      monthsAfter: depositLockStream.monthsAfter,
+      totalLockMonths: depositLockStream.totalLockMonths,
+      opportunityRate: Math.max(0, input.lockOpportunityRate || 0),
+      depositOwnRate: ownRate,
+      depositInterestWithdrawable: withdrawable,
+      compoundingMode: compMode,
+      monthlyLostProfit: depositLockStream.monthlyNetAverage,
+      lostProfitBefore: depositLockStream.grossLostBefore,
+      lostProfitAfter: depositLockStream.grossLostAfter,
+      earnedDepositInterest: depositLockStream.earnedTotal,
+      grossLostProfit: depositLockStream.grossLostTotal,
+      totalLostProfit: depositLockStream.netLostTotal,
       resalatMode: Boolean(input.lockResalatMode),
     };
     // Lost deposit profit is NOT deducted upfront from loan cash received;
-    // it occurs monthly as an opportunity cost across the exact lock window.
+    // it occurs monthly across the exact lock window.
     cashUpfrontScoreCost = 0;
   }
 
-  const rawMarketPrice = Math.max(0, input.marketCashPrice || 0);
+  const rawMarketPrice = Math.max(0, Number.isFinite(input.marketCashPrice) ? input.marketCashPrice! : 0);
   const effectiveBaseValue = rawMarketPrice > 0 ? rawMarketPrice : P;
   const marketPriceDiff = rawMarketPrice > 0 ? P - rawMarketPrice : 0;
 
   const upfrontTotal =
     cashUpfrontScoreCost + otherUpfrontFees + upfrontQarzCommission + discountUpfrontInterest;
   const netCashReceived = effectiveBaseValue - upfrontTotal - blockedAmount - paidAtPurchase;
-  const hasNegativeCashFlowError = netCashReceived <= 0;
+  const hasNegativeCashFlowError = P <= 0 || netCashReceived <= 0;
 
   // Build exact monthly cash flow array for ALL costs (with score/fees/blocked deposit or deposit-lock opportunity cost)
   let cfAll: number[];
   const cfDisbursementAtZero = effectiveBaseValue - upfrontTotal - blockedAmount;
-  if (isDepositLock && depositLockInfo) {
-    const { monthsBefore: mb, monthsAfter: ma, monthlyLostProfit: mlp } = depositLockInfo;
-    const timelineLen = mb + Math.max(totalDurationMonths, ma);
+  if (isDepositLock && depositLockStream) {
+    const mb = depositLockStream.monthsBefore;
+    const totalLock = depositLockStream.totalLockMonths;
+    const timelineLen = Math.max(mb + totalDurationMonths, totalLock);
     cfAll = new Array<number>(timelineLen + 1).fill(0);
-    // Lost bank profit during waiting months before loan disbursement
-    for (let m = 1; m <= mb; m++) {
-      cfAll[m] -= mlp;
+    // Foregone profit (outflow) and any deposit interest earned (inflow) on exact months
+    for (let m = 1; m <= totalLock; m++) {
+      cfAll[m] -= depositLockStream.grossLostByMonth[m];
+      cfAll[m] += depositLockStream.earnedByMonth[m];
     }
     // Loan disbursed at month mb
     cfAll[mb] += cfDisbursementAtZero;
@@ -1628,10 +1920,6 @@ export function calculateLoan(input: LoanInput): LoanResult {
       if (idx >= 0 && idx <= timelineLen) {
         cfAll[idx] -= row.payment;
       }
-    }
-    // Lost bank profit while deposit stays locked after loan disbursement
-    for (let m = 1; m <= ma; m++) {
-      cfAll[mb + m] -= mlp;
     }
     // Blocked-from-loan holdback returns at end of loan term
     cfAll[mb + totalDurationMonths] += blockedAmount;
@@ -1656,15 +1944,34 @@ export function calculateLoan(input: LoanInput): LoanResult {
     }
   }
 
-  const monthlyIRR = hasNegativeCashFlowError ? 0 : solveMonthlyIRR(cfAll);
-  const bankOnlyMonthlyIRR = solveMonthlyIRR(cfBankOnly);
+  const irrRes: IRRSolveResult = hasNegativeCashFlowError
+    ? { rate: 0, valid: false, multipleRoots: false, descartesSignChanges: 0, reason: 'no_root' }
+    : solveMonthlyIRRDetailed(cfAll);
+  const bankOnlyIRRRes = P <= 0
+    ? { rate: 0, valid: false, multipleRoots: false, descartesSignChanges: 0, reason: 'empty' as const }
+    : solveMonthlyIRRDetailed(cfBankOnly);
+
+  const monthlyIRR = irrRes.valid ? irrRes.rate : 0;
+  const bankOnlyMonthlyIRR = bankOnlyIRRRes.valid ? bankOnlyIRRRes.rate : 0;
 
   const equivalentNominalAPR = monthlyIRR * 12 * 100;
-  const effectiveAnnualRate = (Math.pow(1 + monthlyIRR, 12) - 1) * 100;
+  const effectiveAnnualRate = irrRes.valid ? (Math.pow(1 + monthlyIRR, 12) - 1) * 100 : 0;
   const bankOnlyAPR = bankOnlyMonthlyIRR * 12 * 100;
 
+  const cashFlowWarnings: string[] = [];
+  if (irrRes.multipleRoots) {
+    cashFlowWarnings.push(
+      'به دلیل تغییر علامت‌های چندگانه در جریان نقدی (مانند مسدودی قبل از وام یا بازگشت سپرده در پایان)، بیش از یک نرخ ریاضی وجود دارد؛ اولین نرخ اقتصادی غیرمنفی نمایش داده شده است.'
+    );
+  }
+  if (!hasNegativeCashFlowError && !irrRes.valid && totalDurationMonths > 0) {
+    cashFlowWarnings.push(
+      'برای این ترکیب از جریان نقدی، نرخ بازده داخلی (IRR) یکتا و قابل اعتمادی در بازه استاندارد محاسبه نشد.'
+    );
+  }
+
   const totalPaidInstallments = schedule.reduce((acc, r) => acc + r.payment, 0);
-  // True total economic outflow (including upfront score cost or lost deposit interest)
+  // True total economic outflow (including upfront score cost or net lost deposit interest)
   const totalPaidAll =
     totalPaidInstallments +
     scoreCost +
@@ -1734,11 +2041,15 @@ export function calculateLoan(input: LoanInput): LoanResult {
     equivalentSimpleRate,
     flatAnnualRate,
     bankOnlyAPR,
-    scoreRatePremium: equivalentNominalAPR - bankOnlyAPR,
+    scoreRatePremium: irrRes.valid ? equivalentNominalAPR - bankOnlyAPR : 0,
     monthlyIRR: monthlyIRR * 100,
 
     totalDurationMonths,
     hasNegativeCashFlowError,
+    aprValid: irrRes.valid,
+    irrReason: irrRes.reason,
+    hasMultipleIRRRoots: irrRes.multipleRoots,
+    cashFlowWarnings: cashFlowWarnings.length > 0 ? cashFlowWarnings : undefined,
     depositLockInfo,
   };
 }
@@ -1764,6 +2075,7 @@ export function buildScoreSensitivity(
       ear: res.effectiveAnnualRate,
       simple: res.equivalentSimpleRate,
       totalCost: res.totalCostOfBorrowing,
+      valid: res.aprValid && !res.hasNegativeCashFlowError,
     };
   });
 }
@@ -1775,17 +2087,27 @@ export function solveMaxScoreCostForTargetAPR(
   baseInput: LoanInput,
   targetAPR: number
 ): { maxAmount: number; maxPercent: number } {
+  if (!Number.isFinite(baseInput.amount) || baseInput.amount <= 0 || !Number.isFinite(targetAPR) || targetAPR <= 0) {
+    return { maxAmount: 0, maxPercent: 0 };
+  }
   const zeroRes = calculateLoan({
     ...baseInput,
     scoreCostMode: 'amount',
     scoreCostAmount: 0,
   });
-  if (zeroRes.equivalentNominalAPR >= targetAPR) {
+  if (zeroRes.hasNegativeCashFlowError || !zeroRes.aprValid || zeroRes.equivalentNominalAPR >= targetAPR) {
     return { maxAmount: 0, maxPercent: 0 };
   }
 
+  const maxFeasibleUpfront = Math.max(
+    0,
+    baseInput.amount -
+      Math.max(0, baseInput.upfrontFee) -
+      Math.max(0, baseInput.insuranceUpfront) -
+      (baseInput.amount * Math.min(99, Math.max(0, baseInput.blockedPercent))) / 100
+  );
   let low = 0;
-  let high = baseInput.amount * 0.75;
+  let high = maxFeasibleUpfront * 0.99;
   for (let i = 0; i < 60; i++) {
     const mid = (low + high) / 2;
     const res = calculateLoan({
@@ -1793,7 +2115,7 @@ export function solveMaxScoreCostForTargetAPR(
       scoreCostMode: 'amount',
       scoreCostAmount: mid,
     });
-    if (res.hasNegativeCashFlowError || res.equivalentNominalAPR > targetAPR) {
+    if (res.hasNegativeCashFlowError || !res.aprValid || res.equivalentNominalAPR > targetAPR) {
       high = mid;
     } else {
       low = mid;
@@ -1821,10 +2143,22 @@ export function solveRateFromPayment(
   totalPaid: number;
   totalInterest: number;
   valid: boolean;
+  multipleRoots: boolean;
+  reason?: IRRInvalidReason;
 } {
+  const safeCount = Math.min(600, Math.round(Number.isFinite(count) ? count : 0));
+  const safeInterval = Math.min(24, Math.round(Number.isFinite(intervalMonths) ? intervalMonths : 0));
   const netCash = netReceived - upfrontExtraPaid;
-  const totalPaid = paymentPerInstallment * count;
-  if (netCash <= 0 || paymentPerInstallment <= 0 || count <= 0 || totalPaid < netCash) {
+  const totalPaid = paymentPerInstallment * Math.max(0, safeCount);
+  if (
+    !Number.isFinite(netCash) ||
+    !Number.isFinite(paymentPerInstallment) ||
+    netCash <= 0 ||
+    paymentPerInstallment <= 0 ||
+    safeCount <= 0 ||
+    safeInterval <= 0 ||
+    totalPaid < netCash - 1e-6
+  ) {
     return {
       apr: 0,
       ear: 0,
@@ -1833,19 +2167,23 @@ export function solveRateFromPayment(
       totalPaid,
       totalInterest: totalPaid - netCash,
       valid: false,
+      multipleRoots: false,
+      reason: 'no_root',
     };
   }
-  const totalMonths = count * intervalMonths;
+  const totalMonths = safeCount * safeInterval;
   const cf = new Array<number>(totalMonths + 1).fill(0);
   cf[0] = netCash;
-  for (let i = 1; i <= count; i++) {
-    cf[i * intervalMonths] -= paymentPerInstallment;
+  for (let i = 1; i <= safeCount; i++) {
+    cf[i * safeInterval] -= paymentPerInstallment;
   }
-  const mIRR = solveMonthlyIRR(cf);
+  const irr = solveMonthlyIRRDetailed(cf);
+  const mIRR = irr.rate;
   const apr = mIRR * 12 * 100;
-  const ear = (Math.pow(1 + mIRR, 12) - 1) * 100;
+  const ear = irr.valid ? (Math.pow(1 + mIRR, 12) - 1) * 100 : 0;
   const totalInterest = totalPaid - netCash;
-  const simpleRate = (totalInterest * 2400) / (netCash * (count * intervalMonths + intervalMonths));
+  const simpleRate =
+    (totalInterest * 2400) / (netCash * (safeCount * safeInterval + safeInterval));
   return {
     apr,
     ear,
@@ -1853,7 +2191,9 @@ export function solveRateFromPayment(
     monthlyRate: mIRR * 100,
     totalPaid,
     totalInterest,
-    valid: true,
+    valid: irr.valid,
+    multipleRoots: irr.multipleRoots,
+    reason: irr.reason,
   };
 }
 
@@ -1867,14 +2207,17 @@ export function solveLoanFromPayment(
   intervalMonths: number,
   method: 'annuity' | 'simple'
 ): number {
-  if (payment <= 0 || count <= 0) return 0;
+  const safeCount = Math.max(0, Math.min(600, Math.round(Number.isFinite(count) ? count : 0)));
+  const safeInterval = Math.max(1, Math.min(24, Math.round(Number.isFinite(intervalMonths) ? intervalMonths : 1)));
+  const safeRate = Number.isFinite(annualRate) ? Math.max(0, annualRate) : 0;
+  if (!Number.isFinite(payment) || payment <= 0 || safeCount <= 0) return 0;
   if (method === 'simple') {
-    const factor = 1 + (annualRate * (count * intervalMonths + intervalMonths)) / 2400;
-    return (payment * count) / factor;
+    const factor = 1 + (safeRate * (safeCount * safeInterval + safeInterval)) / 2400;
+    return (payment * safeCount) / factor;
   }
-  const r = (annualRate / 1200) * intervalMonths;
-  if (Math.abs(r) < 1e-12) return payment * count;
-  return (payment * (1 - Math.pow(1 + r, -count))) / r;
+  const r = (safeRate / 1200) * safeInterval;
+  if (Math.abs(r) < 1e-12) return payment * safeCount;
+  return (payment * (1 - Math.pow(1 + r, -safeCount))) / r;
 }
 
 /**
@@ -1886,7 +2229,12 @@ export function solveInstallmentCount(
   annualRate: number,
   intervalMonths: number
 ): { count: number; feasible: boolean; minPayment: number } {
-  const r = (annualRate / 1200) * intervalMonths;
+  const safeInterval = Math.max(1, Math.min(24, Math.round(Number.isFinite(intervalMonths) ? intervalMonths : 1)));
+  const safeRate = Number.isFinite(annualRate) ? Math.max(0, annualRate) : 0;
+  if (!Number.isFinite(principal) || !Number.isFinite(payment) || principal <= 0 || payment <= 0) {
+    return { count: 0, feasible: false, minPayment: 0 };
+  }
+  const r = (safeRate / 1200) * safeInterval;
   const minPayment = principal * r;
   if (payment <= minPayment && r > 0) {
     return { count: 0, feasible: false, minPayment };
@@ -1895,7 +2243,7 @@ export function solveInstallmentCount(
     return { count: Math.ceil(principal / payment), feasible: true, minPayment: 0 };
   }
   const n = -Math.log(1 - (principal * r) / payment) / Math.log(1 + r);
-  return { count: Math.ceil(n), feasible: true, minPayment };
+  return { count: Math.max(1, Math.ceil(n - 1e-9)), feasible: Number.isFinite(n), minPayment };
 }
 
 export interface CustomCashFlowItem {
@@ -1907,14 +2255,29 @@ export interface CustomCashFlowItem {
 }
 
 export function solveCustomCashFlowIRR(items: CustomCashFlowItem[]) {
-  if (items.length === 0) return { apr: 0, ear: 0, monthlyIRR: 0, netTotal: 0, valid: false };
-  const maxMonth = Math.max(0, ...items.map((x) => Math.max(0, Math.round(x.month))));
+  if (items.length === 0) {
+    return {
+      apr: 0,
+      ear: 0,
+      monthlyIRR: 0,
+      netTotal: 0,
+      totalIn: 0,
+      totalOut: 0,
+      valid: false,
+      multipleRoots: false,
+      reason: 'empty' as IRRInvalidReason,
+    };
+  }
+  const maxMonth = Math.min(
+    600,
+    Math.max(0, ...items.map((x) => Math.max(0, Math.round(Number.isFinite(x.month) ? x.month : 0))))
+  );
   const cf = new Array<number>(maxMonth + 1).fill(0);
   let totalIn = 0;
   let totalOut = 0;
   for (const item of items) {
-    const m = Math.max(0, Math.round(item.month));
-    const val = Math.abs(item.amount);
+    const m = Math.max(0, Math.min(600, Math.round(Number.isFinite(item.month) ? item.month : 0)));
+    const val = Math.abs(Number.isFinite(item.amount) ? item.amount : 0);
     if (item.type === 'in') {
       cf[m] += val;
       totalIn += val;
@@ -1924,108 +2287,202 @@ export function solveCustomCashFlowIRR(items: CustomCashFlowItem[]) {
     }
   }
   if (totalIn === 0 || totalOut === 0) {
-    return { apr: 0, ear: 0, monthlyIRR: 0, netTotal: totalIn - totalOut, valid: false };
+    return {
+      apr: 0,
+      ear: 0,
+      monthlyIRR: 0,
+      netTotal: totalIn - totalOut,
+      totalIn,
+      totalOut,
+      valid: false,
+      multipleRoots: false,
+      reason: 'no_sign_change' as IRRInvalidReason,
+    };
   }
-  const mIRR = solveMonthlyIRR(cf);
+  const irr = solveMonthlyIRRDetailed(cf);
   return {
-    apr: mIRR * 12 * 100,
-    ear: (Math.pow(1 + mIRR, 12) - 1) * 100,
-    monthlyIRR: mIRR * 100,
+    apr: irr.valid ? irr.rate * 12 * 100 : 0,
+    ear: irr.valid ? (Math.pow(1 + irr.rate, 12) - 1) * 100 : 0,
+    monthlyIRR: irr.valid ? irr.rate * 100 : 0,
     netTotal: totalIn - totalOut,
     totalIn,
     totalOut,
-    valid: true,
+    valid: irr.valid,
+    multipleRoots: irr.multipleRoots,
+    reason: irr.reason,
   };
 }
 
 /**
  * Deposit / Average Balance Loan Calculator (خواب سپرده + هزینه فرصت)
+ * Built directly on the exact month-by-month cash flow vector shared with calculateLoan (deposit_lock).
  */
 export interface DepositLoanInput {
-  depositAmount: number;       // مبلغ سپرده‌ای که می‌خوابانید
-  waitMonths: number;          // مدت خواب سپرده (ماه)
-  loanMultiplierPercent: number; // ضریب تسهیلات (مثلا 100 یعنی برابر سپرده، 200 یعنی دو برابر)
-  loanRate: number;            // کارمزد/سود وام (مثلا 4%)
-  loanMonths: number;          // مدت بازپرداخت وام (ماه)
+  depositAmount: number;               // مبلغ سپرده‌ای که می‌خوابانید
+  waitMonths: number;                  // مدت خواب سپرده قبل از دریافت وام (ماه)
+  loanMultiplierPercent: number;       // ضریب تسهیلات (مثلاً 100 یعنی برابر سپرده، 200 یعنی دو برابر)
+  loanRate: number;                    // کارمزد/سود سالانه وام (مثلاً 4%)
+  loanMonths: number;                  // مدت بازپرداخت وام (ماه)
   loanMethod: 'qarz_11_1' | 'qarz_spread' | 'annuity';
-  keepDepositBlocked: boolean; // آیا سپرده تا پایان اقساط مسدود می‌ماند؟
-  opportunityRate: number;     // نرخ سود سپرده‌ای که از دست می‌دهید (مثلا 23%)
-  upfrontFee: number;          // هزینه‌های اداری وام
+  keepDepositBlocked: boolean;         // آیا سپرده تا پایان اقساط مسدود می‌ماند؟
+  opportunityRate: number;             // نرخ سود سالانه سپرده جایگزین (هزینه فرصت، مثلاً 23%)
+  upfrontFee: number;                  // هزینه‌های اداری/تشکیل پرونده وام
+  depositRate?: number;                // نرخ سود سالانه خود سپرده مسدودی (پیش‌فرض 0% برای قرض‌الحسنه)
+  depositInterestWithdrawable?: boolean; // آیا سود خود سپرده ماهانه قابل برداشت است؟
+  compoundingMode?: 'simple' | 'compound'; // روش محاسبه هزینه فرصت (پیش‌فرض simple — هم‌راستا با deposit_lock)
 }
 
 export function calculateDepositLoan(input: DepositLoanInput) {
-  const loanAmount = (input.depositAmount * input.loanMultiplierPercent) / 100;
-  const loanRes = calculateLoan({
+  const depositAmount = Math.max(0, Number.isFinite(input.depositAmount) ? input.depositAmount : 0);
+  const waitMonths = Math.max(0, Math.min(120, Math.round(Number.isFinite(input.waitMonths) ? input.waitMonths : 0)));
+  const loanMonths = Math.max(1, Math.min(600, Math.round(Number.isFinite(input.loanMonths) ? input.loanMonths : 1)));
+  const multiplier = Math.max(0, Number.isFinite(input.loanMultiplierPercent) ? input.loanMultiplierPercent : 0);
+  const loanRate = Math.max(0, Number.isFinite(input.loanRate) ? input.loanRate : 0);
+  const opportunityRate = Math.max(0, Number.isFinite(input.opportunityRate) ? input.opportunityRate : 0);
+  const depositRate = Math.max(0, Number.isFinite(input.depositRate) ? input.depositRate! : 0);
+  const withdrawable = Boolean(input.depositInterestWithdrawable);
+  const compoundingMode: 'simple' | 'compound' =
+    input.compoundingMode === 'compound' ? 'compound' : 'simple';
+  const upfrontFee = Math.max(0, Number.isFinite(input.upfrontFee) ? input.upfrontFee : 0);
+
+  const loanAmount = (depositAmount * multiplier) / 100;
+
+  // Use the unified calculateLoan deposit_lock engine so both tabs stay 100% consistent
+  const unifiedRes = calculateLoan({
     ...DEFAULT_LOAN_INPUT,
     amount: loanAmount,
-    annualRate: input.loanRate,
-    installmentCount: input.loanMonths,
+    annualRate: loanRate,
+    installmentCount: loanMonths,
     method: input.loanMethod,
-    upfrontFee: input.upfrontFee,
+    upfrontFee,
+    scoreCostMode: 'deposit_lock',
+    lockDepositAmount: depositAmount,
+    lockMonthsBefore: waitMonths,
+    lockAfterMode: input.keepDepositBlocked ? 'full_term' : 'none',
+    lockMonthsAfter: 0,
+    lockOpportunityRate: opportunityRate,
+    lockDepositOwnRate: depositRate,
+    lockDepositInterestWithdrawable: withdrawable,
+    lockCompoundingMode: compoundingMode,
   });
 
-  // Opportunity cost during waiting period (monthly simple/compound bank deposit)
-  const monthlyOpp = input.opportunityRate / 1200;
-  const lostInterestWait = input.depositAmount * (Math.pow(1 + monthlyOpp, input.waitMonths) - 1);
-  const lostInterestBlocked = input.keepDepositBlocked
-    ? input.depositAmount * monthlyOpp * input.loanMonths
-    : 0;
-  const totalLostOpportunity = lostInterestWait + lostInterestBlocked;
+  const lockInfo = unifiedRes.depositLockInfo;
+  const lostInterestWait = lockInfo?.lostProfitBefore ?? 0;
+  const lostInterestBlocked = lockInfo?.lostProfitAfter ?? 0;
+  const grossLostOpportunity = lockInfo?.grossLostProfit ?? 0;
+  const earnedDepositInterest = lockInfo?.earnedDepositInterest ?? 0;
+  const totalLostOpportunity = lockInfo?.totalLostProfit ?? 0; // net lost = gross - earned
 
-  // Cash flow perspective (borrower receives loan at t = waitMonths, pays opportunity cost monthly)
-  const totalMonths = input.waitMonths + input.loanMonths;
-  const cf = new Array<number>(totalMonths + 1).fill(0);
+  const totalMonths = waitMonths + loanMonths;
+  const monthsAfter = input.keepDepositBlocked ? loanMonths : 0;
+  const stream = buildDepositOpportunityStream({
+    depositAmount,
+    monthsBefore: waitMonths,
+    monthsAfter,
+    opportunityRate,
+    depositOwnRate: depositRate,
+    depositInterestWithdrawable: withdrawable,
+    compoundingMode,
+  });
 
-  // During wait period: borrower locks deposit at t=0, gets it back at waitMonths (or waitMonths + loanMonths)
-  cf[0] -= input.depositAmount;
-  if (!input.keepDepositBlocked) {
-    cf[input.waitMonths] += input.depositAmount;
-  } else {
-    cf[totalMonths] += input.depositAmount;
+  // 1) Pure combined cash-flow vector (without external opportunity rate):
+  //    Borrower locks deposit at t=0, receives deposit principal back at release, receives net loan at waitMonths, pays installments.
+  const releaseMonth = input.keepDepositBlocked ? totalMonths : waitMonths;
+  const cfCombined = new Array<number>(totalMonths + 1).fill(0);
+  cfCombined[0] -= depositAmount;
+  cfCombined[releaseMonth] += depositAmount;
+  for (let m = 1; m <= stream.totalLockMonths; m++) {
+    cfCombined[m] += stream.earnedByMonth[m];
   }
-
-  // Loan received at t = waitMonths (net of upfront fee)
-  cf[input.waitMonths] += loanAmount - input.upfrontFee;
-  for (const row of loanRes.schedule) {
-    const t = input.waitMonths + row.monthNumber;
+  cfCombined[waitMonths] += loanAmount - upfrontFee;
+  for (const row of unifiedRes.schedule) {
+    const t = waitMonths + row.monthNumber;
     if (t >= 0 && t <= totalMonths) {
-      cf[t] -= row.payment;
+      cfCombined[t] -= row.payment;
     }
   }
+  const combinedIRRRes = solveMonthlyIRRDetailed(cfCombined);
 
-  // Also calculate pure opportunity-cost-adjusted APR treating lost deposit profit as upfront "score cost"
-  const adjustedScoreRes = calculateLoan({
-    ...DEFAULT_LOAN_INPUT,
-    amount: loanAmount,
-    annualRate: input.loanRate,
-    installmentCount: input.loanMonths,
-    method: input.loanMethod,
-    scoreCostMode: 'amount',
-    scoreCostAmount: totalLostOpportunity,
-    upfrontFee: input.upfrontFee,
-  });
-
-  // Simple bank deposit comparison if you just kept money in bank at opportunityRate
-  const bankDepositEndBalance = input.depositAmount * Math.pow(1 + monthlyOpp, totalMonths);
-  const fairScorePriceBreakEven = Math.round(totalLostOpportunity);
+  // 2) Opportunity-cost-adjusted cash-flow vector (computed inside unifiedRes.aprValid / equivalentNominalAPR)
+  //    Present value at opportunityRate of the net lost profit stream = today's cash break-even ready-score price
+  let pvLostOpportunity = 0;
+  for (let m = 1; m <= stream.totalLockMonths; m++) {
+    const netM = stream.grossLostByMonth[m] - stream.earnedByMonth[m];
+    pvLostOpportunity += netM / Math.pow(1 + stream.rOpp, m);
+  }
+  const fairScorePriceBreakEven = Math.max(0, Math.round(pvLostOpportunity));
+  const nominalBreakEvenScore = Math.max(0, Math.round(totalLostOpportunity));
   const fairScorePercentBreakEven =
     loanAmount > 0 ? (fairScorePriceBreakEven / loanAmount) * 100 : 0;
 
+  // APR-equivalent break-even ready-score price (paid upfront at t=0 on an instant loan with identical bank terms)
+  const aprBreakEven =
+    unifiedRes.aprValid && loanAmount > 0
+      ? solveMaxScoreCostForTargetAPR(
+          {
+            ...DEFAULT_LOAN_INPUT,
+            amount: loanAmount,
+            annualRate: loanRate,
+            installmentCount: loanMonths,
+            method: input.loanMethod,
+            upfrontFee,
+            scoreCostMode: 'amount',
+            scoreCostAmount: 0,
+          },
+          unifiedRes.equivalentNominalAPR
+        )
+      : { maxAmount: 0, maxPercent: 0 };
+
+  // Alternative bank balance if user had kept deposit in the benchmark account for totalMonths
+  const bankDepositEndBalance =
+    compoundingMode === 'compound'
+      ? depositAmount * Math.pow(1 + stream.rOpp, totalMonths)
+      : depositAmount * (1 + stream.rOpp * totalMonths);
+
+  // Opportunity-cost cash flow vector exposed for audit/tests
+  const cfOpportunity = new Array<number>(totalMonths + 1).fill(0);
+  for (let m = 1; m <= stream.totalLockMonths; m++) {
+    cfOpportunity[m] -= stream.grossLostByMonth[m];
+    cfOpportunity[m] += stream.earnedByMonth[m];
+  }
+  cfOpportunity[waitMonths] += loanAmount - upfrontFee;
+  for (const row of unifiedRes.schedule) {
+    const t = waitMonths + row.monthNumber;
+    if (t >= 0 && t <= totalMonths) {
+      cfOpportunity[t] -= row.payment;
+    }
+  }
+
   return {
     loanAmount,
-    monthlyInstallment: loanRes.regularInstallment,
-    bankInterestPaid: loanRes.totalInterestBank,
+    monthlyInstallment: unifiedRes.regularInstallment,
+    bankInterestPaid: unifiedRes.totalInterestBank,
     lostInterestWait,
     lostInterestBlocked,
+    grossLostOpportunity,
+    earnedDepositInterest,
     totalLostOpportunity,
-    totalEffectiveCost: loanRes.totalCostOfBorrowing + totalLostOpportunity,
-    effectiveAPRWithOpportunity: adjustedScoreRes.equivalentNominalAPR,
-    effectiveEARWithOpportunity: adjustedScoreRes.effectiveAnnualRate,
-    bankOnlyAPR: loanRes.bankOnlyAPR,
+    totalEffectiveCost: unifiedRes.totalCostOfBorrowing,
+    effectiveAPRWithOpportunity: unifiedRes.equivalentNominalAPR,
+    effectiveEARWithOpportunity: unifiedRes.effectiveAnnualRate,
+    aprValid: unifiedRes.aprValid,
+    irrReason: unifiedRes.irrReason,
+    hasMultipleIRRRoots: unifiedRes.hasMultipleIRRRoots,
+    cashFlowWarnings: unifiedRes.cashFlowWarnings,
+    combinedCashFlowAPR: combinedIRRRes.valid ? combinedIRRRes.rate * 12 * 100 : null,
+    combinedCashFlowValid: combinedIRRRes.valid,
+    bankOnlyAPR: unifiedRes.bankOnlyAPR,
     bankDepositEndBalance,
     fairScorePriceBreakEven,
     fairScorePercentBreakEven,
-    isBetterThanWait: adjustedScoreRes.equivalentNominalAPR < input.opportunityRate,
+    nominalBreakEvenScore,
+    aprBreakEvenScoreAmount: aprBreakEven.maxAmount,
+    aprBreakEvenScorePercent: aprBreakEven.maxPercent,
+    isBetterThanWait:
+      unifiedRes.aprValid && unifiedRes.equivalentNominalAPR < opportunityRate,
+    cashFlowOpportunity: cfOpportunity,
+    cashFlowCombined: cfCombined,
+    compoundingMode,
   };
 }
 
@@ -2040,8 +2497,10 @@ export function calculateEarlyPayoff(loanResult: LoanResult, settleAfterInstallm
       paidSoFar: 0,
       remainingPrincipal: loanResult.effectivePrincipalAfterGrace,
       remainingScheduledPayments: loanResult.totalPaidInstallments,
-      interestSaved: loanResult.totalInterestBank,
-      totalIfSettledNow: loanResult.effectivePrincipalAfterGrace + loanResult.scoreCost + loanResult.otherUpfrontFees,
+      feesSaved: loanResult.totalMonthlyFees,
+      interestSaved: Math.max(0, loanResult.totalInterestBank),
+      totalIfSettledNow:
+        loanResult.effectivePrincipalAfterGrace + loanResult.scoreCost + loanResult.otherUpfrontFees,
     };
   }
   const targetRow = rows[clamped - 1];
@@ -2049,12 +2508,14 @@ export function calculateEarlyPayoff(loanResult: LoanResult, settleAfterInstallm
   const remainingPrincipal = targetRow.remainingBalance;
   const remainingRows = rows.slice(clamped);
   const remainingScheduledPayments = remainingRows.reduce((s, r) => s + r.payment, 0);
-  const interestSaved = Math.max(0, remainingScheduledPayments - remainingPrincipal);
+  const feesSaved = remainingRows.reduce((s, r) => s + r.fee, 0);
+  const interestSaved = Math.max(0, remainingScheduledPayments - remainingPrincipal - feesSaved);
 
   return {
     paidSoFar,
     remainingPrincipal,
     remainingScheduledPayments,
+    feesSaved,
     interestSaved,
     totalIfSettledNow:
       paidSoFar + remainingPrincipal + loanResult.scoreCost + loanResult.otherUpfrontFees,
@@ -2071,28 +2532,45 @@ export function calculatePrepaymentImpact(
   extraMonthly: number,
   oneTimeExtra = 0
 ) {
-  const r = annualRate / 1200;
-  const basePmt = calcAnnuityPayment(principal, r, installmentCount);
-  const baseTotalInterest = basePmt * installmentCount - principal;
+  const P = Math.max(0, Number.isFinite(principal) ? principal : 0);
+  const R = Math.max(0, Number.isFinite(annualRate) ? annualRate : 0);
+  const n = Math.max(1, Math.min(600, Math.round(Number.isFinite(installmentCount) ? installmentCount : 1)));
+  const extra = Math.max(0, Number.isFinite(extraMonthly) ? extraMonthly : 0);
+  const oneTime = Math.max(0, Number.isFinite(oneTimeExtra) ? oneTimeExtra : 0);
+  if (P <= 0) {
+    return {
+      baseMonthly: 0,
+      baseMonths: n,
+      baseTotalInterest: 0,
+      newMonths: 0,
+      newTotalInterest: 0,
+      monthsSaved: 0,
+      interestSaved: 0,
+    };
+  }
 
-  let bal = Math.max(0, principal - oneTimeExtra);
+  const r = R / 1200;
+  const basePmt = calcAnnuityPayment(P, r, n);
+  const baseTotalInterest = Math.max(0, basePmt * n - P);
+
+  let bal = Math.max(0, P - oneTime);
   let months = 0;
   let totalInterestNew = 0;
-  while (bal > 1 && months < installmentCount * 2) {
+  while (bal > 1 && months < n * 2) {
     months++;
     const interest = bal * r;
-    const pay = Math.min(bal + interest, basePmt + extraMonthly);
+    const pay = Math.min(bal + interest, basePmt + extra);
     totalInterestNew += interest;
     bal -= pay - interest;
   }
 
   return {
     baseMonthly: basePmt,
-    baseMonths: installmentCount,
+    baseMonths: n,
     baseTotalInterest,
     newMonths: months,
     newTotalInterest: totalInterestNew,
-    monthsSaved: Math.max(0, installmentCount - months),
+    monthsSaved: Math.max(0, n - months),
     interestSaved: Math.max(0, baseTotalInterest - totalInterestNew),
   };
 }
@@ -2106,12 +2584,16 @@ export function calculateLatePenalty(
   loanRate: number,
   penaltySpread = 6
 ) {
-  const totalRate = loanRate + penaltySpread;
-  const penalty = (overdueAmount * totalRate * daysLate) / 36500;
+  const amt = Math.max(0, Number.isFinite(overdueAmount) ? overdueAmount : 0);
+  const days = Math.max(0, Number.isFinite(daysLate) ? daysLate : 0);
+  const rate = Math.max(0, Number.isFinite(loanRate) ? loanRate : 0);
+  const spread = Math.max(0, Number.isFinite(penaltySpread) ? penaltySpread : 0);
+  const totalRate = rate + spread;
+  const penalty = (amt * totalRate * days) / 36500;
   return {
     totalRate,
     penalty,
-    totalDue: overdueAmount + penalty,
+    totalDue: amt + penalty,
   };
 }
 
@@ -2119,18 +2601,38 @@ export function calculateLatePenalty(
  * Rate Converter (مبدل انواع نرخ سود)
  */
 export function convertRates(inputValue: number, fromType: 'nominal' | 'ear' | 'monthly') {
+  const safeVal = Number.isFinite(inputValue) ? Math.max(0, inputValue) : 0;
   let monthly = 0;
   if (fromType === 'nominal') {
-    monthly = inputValue / 12;
+    monthly = safeVal / 12;
   } else if (fromType === 'monthly') {
-    monthly = inputValue;
+    monthly = safeVal;
   } else {
-    monthly = (Math.pow(1 + inputValue / 100, 1 / 12) - 1) * 100;
+    monthly = (Math.pow(1 + safeVal / 100, 1 / 12) - 1) * 100;
   }
   const nominal = monthly * 12;
   const ear = (Math.pow(1 + monthly / 100, 12) - 1) * 100;
   const daily = (Math.pow(1 + monthly / 100, 1 / 30) - 1) * 100;
   return { monthly, nominal, ear, daily };
+}
+
+/**
+ * Compares two loan/offer results on true APR, total cost, and net cash received.
+ */
+export function compareLoanOffers(a: LoanResult, b: LoanResult) {
+  const costDiff = a.totalCostOfBorrowing - b.totalCostOfBorrowing;
+  const aprDiff =
+    a.aprValid && b.aprValid ? a.equivalentNominalAPR - b.equivalentNominalAPR : null;
+  const cheaperByCost: 'A' | 'B' | 'tie' =
+    Math.abs(costDiff) < 1000 ? 'tie' : costDiff < 0 ? 'A' : 'B';
+  const cheaperByAPR: 'A' | 'B' | 'tie' | 'unknown' =
+    aprDiff === null ? 'unknown' : Math.abs(aprDiff) < 0.05 ? 'tie' : aprDiff < 0 ? 'A' : 'B';
+  return {
+    costDiff,
+    aprDiff,
+    cheaperByCost,
+    cheaperByAPR,
+  };
 }
 
 export interface SavedScenario {
@@ -2149,5 +2651,7 @@ export interface SavedScenario {
     totalCostOfBorrowing: number;
     installmentCount: number;
     method: LoanMethod;
+    aprValid?: boolean;
+    hasMultipleIRRRoots?: boolean;
   };
 }

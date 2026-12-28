@@ -9,6 +9,7 @@ import {
 } from '../utils/formatters';
 import {
   calculateLoan,
+  compareLoanOffers,
   DEFAULT_LOAN_INPUT,
   PRESET_PLATFORMS,
 } from '../utils/loanMath';
@@ -90,10 +91,11 @@ export const PlatformCompareCard: React.FC<PlatformCompareCardProps> = ({
   const resA = useMemo(() => evalSide(sideA), [sideA, marketCashPrice]);
   const resB = useMemo(() => evalSide(sideB), [sideB, marketCashPrice]);
 
+  const comparison = useMemo(() => compareLoanOffers(resA, resB), [resA, resB]);
   const diffTotal = resA.totalPaidAll - resB.totalPaidAll;
   const cheaperSide = Math.abs(diffTotal) < 1000 ? 'tie' : diffTotal < 0 ? 'A' : 'B';
-  const aprDiff = resA.equivalentNominalAPR - resB.equivalentNominalAPR;
-  const lowerAprSide = Math.abs(aprDiff) < 0.05 ? 'tie' : aprDiff < 0 ? 'A' : 'B';
+  const aprDiff = comparison.aprDiff ?? 0;
+  const lowerAprSide = comparison.cheaperByAPR;
 
   const renderSideEditor = (
     title: string,
@@ -259,7 +261,7 @@ export const PlatformCompareCard: React.FC<PlatformCompareCardProps> = ({
             نرخ واقعی سالانه (APR)
           </span>
           <strong className="text-sm font-extrabold text-amber-700 dark:text-amber-400">
-            {formatPercent(res.equivalentNominalAPR, digits, 2)}
+            {res.aprValid ? formatPercent(res.equivalentNominalAPR, digits, 2) : 'نامشخص'}
           </strong>
         </div>
       </div>
@@ -306,7 +308,7 @@ export const PlatformCompareCard: React.FC<PlatformCompareCardProps> = ({
             حدود{' '}
             <strong>{formatMoney(Math.abs(diffTotal), unit, digits, true)}</strong>{' '}
             کمتر تمام می‌شود
-            {lowerAprSide !== 'tie' && (
+            {lowerAprSide !== 'tie' && lowerAprSide !== 'unknown' && (
               <>
                 {' '}و از نظر نرخ واقعی سالانه (APR)،{' '}
                 <strong>
@@ -315,7 +317,7 @@ export const PlatformCompareCard: React.FC<PlatformCompareCardProps> = ({
                 حدود <strong>{formatPercent(Math.abs(aprDiff), digits, 1)}</strong> به‌صرفه‌تر است.
               </>
             )}
-            {lowerAprSide === 'tie' && '.'}
+            {(lowerAprSide === 'tie' || lowerAprSide === 'unknown') && '.'}
           </span>
         )}
       </div>

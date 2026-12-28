@@ -279,7 +279,7 @@ export const AmortizationTable: React.FC<AmortizationTableProps> = ({
                   </td>
                 )}
                 <td className="py-3 px-4">—</td>
-                <td className="py-3 px-4">۰</td>
+                <td className="py-3 px-4">{formatDigits(0, digits)}</td>
               </tr>
             </tfoot>
           </table>

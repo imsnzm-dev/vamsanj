@@ -63,10 +63,10 @@ export const DepositLockControls: React.FC<DepositLockControlsProps> = ({
       <label className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 px-3 py-2.5 cursor-pointer select-none">
         <div className="min-w-0">
           <div className="text-xs font-bold text-slate-900 dark:text-slate-100">
-            استفاده از فرمول واقعی بانک رسالت
+            استفاده از برآورد امتیاز بانک رسالت (تخمینی و نیازمند بررسی)
           </div>
           <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            محاسبه خودکار خواب سپرده برای امتیاز ۱۰ ماهه و بازپرداخت دلخواه
+            محاسبه تقریبی خواب سپرده برای امتیاز ۱۰ ماهه؛ ضرایب نهایی را با بخشنامه بانک تطبیق دهید
           </div>
         </div>
         <input
@@ -237,14 +237,14 @@ export const DepositLockControls: React.FC<DepositLockControlsProps> = ({
       {input.lockResalatMode && (
         <div className="rounded-lg border border-teal-200 dark:border-teal-900/70 bg-teal-50/60 dark:bg-teal-950/30 p-3.5 space-y-2 text-xs leading-relaxed">
           <div className="font-bold text-teal-900 dark:text-teal-200">
-            محاسبه‌گر واقعی امتیاز بانک رسالت
+            محاسبه‌گر امتیاز بانک رسالت (تخمینی و نیازمند بررسی)
           </div>
           <p className="text-slate-700 dark:text-slate-300">
-            قاعده ۱۰ ماهه رسالت: به ازای هر ۱ ماه خواب سپرده،{' '}
-            <strong className="tabular-nums">۲۰٪</strong> وام ۱۰ ماهه تعلق می‌گیرد؛ پس برای گرفتن{' '}
-            <strong className="tabular-nums">وام ۱۰ ماهه هم‌اندازه پولتان</strong> دقیقاً{' '}
+            برآورد رایج ۱۰ ماهه: به ازای هر ۱ ماه خواب سپرده،{' '}
+            <strong className="tabular-nums">۲۰٪</strong> وام ۱۰ ماهه در نظر گرفته می‌شود؛ پس برای{' '}
+            <strong className="tabular-nums">وام ۱۰ ماهه هم‌اندازه پولتان</strong> حدود{' '}
             <strong className="text-teal-800 dark:text-teal-300 tabular-nums">۵ ماه</strong>{' '}
-            خواب سپرده لازم است.
+            خواب سپرده لازم است (عدد قطعی بسته به بخشنامه روز بانک ممکن است تغییر کند).
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1.5 border-t border-teal-200/70 dark:border-teal-900/50 tabular-nums">
             <div>
@@ -298,20 +298,112 @@ export const DepositLockControls: React.FC<DepositLockControlsProps> = ({
         </div>
       )}
 
+      {/* Optional deposit yield & compounding mode */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+        <div className="space-y-1">
+          <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+            سود خود سپرده مسدودی (٪ سالانه)
+          </label>
+          <input
+            type="text"
+            inputMode="decimal"
+            dir="ltr"
+            value={formatDigits(input.lockDepositOwnRate || 0, digits)}
+            onChange={(e) =>
+              onUpdate({
+                lockDepositOwnRate: Math.max(
+                  0,
+                  Math.min(100, parseNumericInput(e.target.value, true))
+                ),
+              })
+            }
+            className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 py-2 px-3 text-right text-sm font-semibold tabular-nums focus:border-teal-600 focus:outline-none"
+          />
+        </div>
+        <div className="space-y-1">
+          <span className="text-xs font-semibold text-slate-700 dark:text-slate-300 block">
+            روش محاسبه هزینه فرصت
+          </span>
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-[11px] font-semibold">
+            {(
+              [
+                { id: 'simple', label: 'ساده' },
+                { id: 'compound', label: 'مرکب' },
+              ] as const
+            ).map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                onClick={() => onUpdate({ lockCompoundingMode: mode.id })}
+                className={`py-1.5 rounded-md transition-colors cursor-pointer ${
+                  (input.lockCompoundingMode || 'simple') === mode.id
+                    ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                {mode.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {(input.lockDepositOwnRate || 0) > 0 && (
+        <label className="flex items-start gap-2.5 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={Boolean(input.lockDepositInterestWithdrawable)}
+            onChange={(e) => onUpdate({ lockDepositInterestWithdrawable: e.target.checked })}
+            className="mt-0.5 h-4 w-4 accent-teal-700 rounded shrink-0"
+          />
+          <span className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+            سود خود سپرده ماهانه قابل برداشت است (در غیر این صورت در پایان مسدودی پرداخت می‌شود)
+          </span>
+        </label>
+      )}
+
       {/* Opportunity Cost Transparent Summary */}
       {info && (
         <div className="rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/25 p-3.5 space-y-1.5 text-xs tabular-nums">
           <div className="flex items-center justify-between gap-2">
             <span className="text-slate-600 dark:text-slate-300">
-              سود ماهانه از دست‌رفته ({formatPercent(monthlyOppPct, digits, 2)} ماهانه)
+              {info.compoundingMode === 'compound'
+                ? 'میانگین سود ماهانه از دست‌رفته (مرکب)'
+                : `سود ماهانه از دست‌رفته (${formatPercent(monthlyOppPct, digits, 2)} ماهانه)`}
             </span>
             <strong className="text-slate-900 dark:text-slate-100">
-              {formatMoney(monthlyLost, unit, digits, true)}
+              {formatMoney(
+                info.compoundingMode === 'compound' ? info.monthlyLostProfit : monthlyLost,
+                unit,
+                digits,
+                true
+              )}
             </strong>
           </div>
+          {info.depositOwnRate > 0 && (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-600 dark:text-slate-300">
+                  سود جایگزین ناخالص ({formatDigits(info.totalLockMonths, digits)} ماه)
+                </span>
+                <strong className="text-slate-800 dark:text-slate-200">
+                  {formatMoney(info.grossLostProfit, unit, digits, true)}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-600 dark:text-slate-300">
+                  سود دریافتی از خود سپرده ({formatPercent(info.depositOwnRate, digits, 1)})
+                </span>
+                <strong className="text-teal-700 dark:text-teal-400">
+                  {formatMoney(info.earnedDepositInterest, unit, digits, true)}
+                </strong>
+              </div>
+            </>
+          )}
           <div className="flex items-center justify-between gap-2">
             <span className="text-slate-600 dark:text-slate-300">
-              جمع سود از دست‌رفته ({formatDigits(waitMonths, digits)} ماه قبل
+              {info.depositOwnRate > 0 ? 'خالص' : 'جمع'} سود از دست‌رفته (
+              {formatDigits(waitMonths, digits)} ماه قبل
               {monthsAfter > 0 ? ` + ${formatDigits(monthsAfter, digits)} ماه حین بازپرداخت` : ''})
             </span>
             <strong className="text-amber-800 dark:text-amber-400">
@@ -323,13 +415,20 @@ export const DepositLockControls: React.FC<DepositLockControlsProps> = ({
               نرخ واقعی معادل این وام با مسدودی سپرده
             </span>
             <strong className="text-sm font-extrabold text-amber-800 dark:text-amber-300">
-              {formatPercent(result.equivalentNominalAPR, digits, 2)}
+              {result.aprValid ? formatPercent(result.equivalentNominalAPR, digits, 2) : 'نامشخص'}
             </strong>
           </div>
           <p className="text-[11px] text-slate-500 dark:text-slate-400 pt-0.5 leading-relaxed">
-            اصل پول مسدودی از دست نمی‌رود؛ این نرخ بر اساس سود سپرده‌ای است که طی{' '}
-            {formatDigits(info.totalLockMonths, digits)} ماه مسدودی از دست می‌دهید.
+            اصل پول مسدودی از دست نمی‌رود؛ این نرخ از جریان نقدی ماهانه سود از دست‌رفته طی{' '}
+            {formatDigits(info.totalLockMonths, digits)} ماه مسدودی محاسبه می‌شود.
           </p>
+          {result.cashFlowWarnings && result.cashFlowWarnings.length > 0 && (
+            <div className="pt-1.5 border-t border-amber-200/70 dark:border-amber-900/50 text-[11px] text-amber-900 dark:text-amber-200 leading-relaxed space-y-1">
+              {result.cashFlowWarnings.map((w) => (
+                <p key={w}>{w}</p>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

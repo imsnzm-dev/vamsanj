@@ -46,6 +46,7 @@ export function formatCompactMoney(
   unit: CurrencyUnit = 'toman',
   digits: DigitMode = 'fa'
 ): string {
+  if (!Number.isFinite(amountInToman)) return digits === 'fa' ? '۰' : '0';
   const scaled = Math.abs(unit === 'rial' ? amountInToman * 10 : amountInToman);
   const sign = amountInToman < 0 ? '−' : '';
   let val = '';
@@ -246,11 +247,14 @@ export function formatJalaliMonth(year: number, month: number, digits: DigitMode
 
 export function exportToCsv(filename: string, headers: string[], rows: (string | number)[][]): void {
   const escapeCell = (cell: string | number) => {
-    const str = String(cell ?? '');
-    if (str.includes(',') || str.includes('"') || str.includes('\n')) {
-      return `"${str.replaceAll('"', '""')}"`;
+    const raw = String(cell ?? '');
+    // Guard against spreadsheet formula injection on string cells
+    const safe =
+      typeof cell === 'string' && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+    if (safe.includes(',') || safe.includes('"') || safe.includes('\n')) {
+      return `"${safe.replaceAll('"', '""')}"`;
     }
-    return str;
+    return safe;
   };
   const csvContent =
     '\uFEFF' +

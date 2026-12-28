@@ -113,7 +113,10 @@ export const PresetPicker: React.FC<PresetPickerProps> = ({
           )}
 
           <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-            {activePlatform.note}
+            {activePlatform.note}{' '}
+            <span className="text-slate-500 dark:text-slate-400">
+              (نرخ‌ها و شرایط پیش‌فرض تخمینی و نیازمند بررسی با قرارداد یا بخشنامه رسمی هستند.)
+            </span>
           </p>
         </div>
       )}
