@@ -133,6 +133,7 @@
       (function () {
         var RECOVER_KEY = 'vamsanj_boot_recover';
         var recoveredShown = false;
+        var recovering = false;
         var lastBootError = '';
 
         function recordError(msg) {
@@ -141,84 +142,150 @@
           }
         }
 
-        function alreadyRecoveredRecently() {
-          if (window.location.search.indexOf('v_rec=1') !== -1) return true;
+        function isSameOriginAsset(url) {
+          if (!url || typeof url !== 'string') return false;
+          if (url.indexOf('/assets/') === -1) return false;
           try {
-            var last = Number(sessionStorage.getItem(RECOVER_KEY) || '0');
-            return Boolean(last && Date.now() - last < 30000);
+            var parsed = new URL(url, window.location.href);
+            return parsed.origin === window.location.origin;
           } catch (e) {
-            return false;
+            return url.indexOf('/assets/') === 0;
           }
         }
 
-        function clearAndReload(force) {
-          if (!force && alreadyRecoveredRecently()) {
+        function hasAutoRecoveredRecently() {
+          try {
+            var last = Number(sessionStorage.getItem(RECOVER_KEY) || '0');
+            return Boolean(last && Date.now() - last < 60000);
+          } catch (e) {
+            return true;
+          }
+        }
+
+        function buildFreshUrl() {
+          try {
+            var u = new URL(window.location.href);
+            u.searchParams.delete('v_rec');
+            u.searchParams.set('v', String(Date.now()));
+            return u.toString();
+          } catch (e) {
+            var base = window.location.pathname || '/';
+            return base + '?v=' + Date.now();
+          }
+        }
+
+        function runRecovery(force, btn) {
+          if (recovering) return;
+          if (!force && hasAutoRecoveredRecently()) {
             showFallbackUI(lastBootError);
             return;
           }
+
+          recovering = true;
+          if (btn) {
+            btn.disabled = true;
+            btn.textContent = 'در حال پاک‌سازی و بارگذاری مجدد...';
+          }
+
           try {
-            if (force) {
-              sessionStorage.removeItem(RECOVER_KEY);
-            } else {
+            if (!force) {
               sessionStorage.setItem(RECOVER_KEY, String(Date.now()));
+            } else {
+              sessionStorage.removeItem(RECOVER_KEY);
             }
           } catch (e) {}
 
+          var didNavigate = false;
+          var navigateOnce = function () {
+            if (didNavigate) return;
+            didNavigate = true;
+            try {
+              window.location.assign(buildFreshUrl());
+            } catch (e) {
+              try {
+                window.location.reload();
+              } catch (err) {}
+            }
+            // Fallback if browser blocks/defers navigation so UI never looks frozen
+            setTimeout(function () {
+              recovering = false;
+              if (btn) {
+                btn.disabled = false;
+                btn.textContent = 'بارگذاری مجدد صفحه';
+                btn.onclick = function () {
+                  try {
+                    window.location.reload();
+                  } catch (err) {
+                    window.location.href = '/';
+                  }
+                };
+              }
+            }, 3000);
+          };
+
+          // Hard ceiling so hanging caches/SW APIs can never freeze the button
+          var navTimer = setTimeout(navigateOnce, 600);
           var tasks = [];
+
           try {
-            if ('caches' in window) {
+            if (window.caches && typeof window.caches.keys === 'function') {
               tasks.push(
-                caches.keys().then(function (keys) {
-                  return Promise.all(
-                    keys.map(function (k) {
-                      return caches.delete(k);
-                    })
-                  );
-                })
+                window.caches
+                  .keys()
+                  .then(function (keys) {
+                    return Promise.all(
+                      keys.map(function (k) {
+                        return window.caches.delete(k).catch(function () {});
+                      })
+                    );
+                  })
+                  .catch(function () {})
               );
             }
           } catch (e) {}
+
           try {
-            if ('serviceWorker' in navigator) {
+            if (
+              window.navigator &&
+              window.navigator.serviceWorker &&
+              typeof window.navigator.serviceWorker.getRegistrations === 'function'
+            ) {
               tasks.push(
-                navigator.serviceWorker.getRegistrations().then(function (regs) {
-                  return Promise.all(
-                    regs.map(function (r) {
-                      return r.unregister();
-                    })
-                  );
-                })
+                window.navigator.serviceWorker
+                  .getRegistrations()
+                  .then(function (regs) {
+                    return Promise.all(
+                      regs.map(function (r) {
+                        return r.unregister().catch(function () {});
+                      })
+                    );
+                  })
+                  .catch(function () {})
               );
             }
           } catch (e) {}
 
           if (force) {
             try {
-              localStorage.removeItem('vamsanj_scenarios_v1');
-              localStorage.removeItem('vamsanj_prefs_v1');
+              window.localStorage.removeItem('vamsanj_scenarios_v1');
+              window.localStorage.removeItem('vamsanj_prefs_v1');
             } catch (e) {}
           }
 
-          var done = function () {
-            try {
-              var u = new URL(window.location.href);
-              u.searchParams.set('v', String(Date.now()));
-              if (force) {
-                u.searchParams.delete('v_rec');
-              } else {
-                u.searchParams.set('v_rec', '1');
+          if (tasks.length > 0 && typeof Promise !== 'undefined') {
+            Promise.all(tasks).then(
+              function () {
+                clearTimeout(navTimer);
+                navigateOnce();
+              },
+              function () {
+                clearTimeout(navTimer);
+                navigateOnce();
               }
-              window.location.replace(u.toString());
-            } catch (e) {
-              window.location.reload();
-            }
-          };
-
-          if (tasks.length) {
-            Promise.all(tasks).then(done, done);
-            setTimeout(done, 1500);
+            );
           } else {
-            done();
+            clearTimeout(navTimer);
+            navigateOnce();
           }
         }
 
@@ -250,7 +317,7 @@
           var desc = document.createElement('p');
           desc.setAttribute('style', 'margin:0 0 16px;font-size:13px;line-height:1.7;color:#475569;');
           desc.textContent =
-            'بارگذاری برنامه با خطا مواجه شد یا کش قدیمی مرورگر مانع اجرا شده است. روی دکمه زیر بزنید تا کش و داده‌های موقت پاک و صفحه با نسخه تازه باز شود.';
+            'بارگذاری برنامه بیشتر از حد معمول طول کشید یا کش قدیمی مرورگر مانع اجرا شده است. روی دکمه زیر بزنید تا کش پاک و صفحه مجدد بارگذاری شود.';
 
           card.appendChild(title);
           card.appendChild(desc);
@@ -275,7 +342,7 @@
           );
           btn.textContent = 'پاک‌سازی کش و بارگذاری مجدد';
           btn.onclick = function () {
-            clearAndReload(true);
+            runRecovery(true, btn);
           };
 
           card.appendChild(btn);
@@ -291,20 +358,18 @@
             if (target && target !== window) {
               var tag = target.tagName;
               var resourceUrl = target.src || target.href || '';
-              if (
-                (tag === 'SCRIPT' || tag === 'LINK') &&
-                resourceUrl.indexOf('/assets/') !== -1
-              ) {
+              if ((tag === 'SCRIPT' || tag === 'LINK') && isSameOriginAsset(resourceUrl)) {
                 recordError('Failed to load asset: ' + resourceUrl);
                 if (navigator.onLine) {
-                  clearAndReload(false);
+                  runRecovery(false, null);
                 } else {
                   showFallbackUI(lastBootError);
                 }
               }
               return;
             }
-            if (e && e.message) {
+            // Only treat same-origin app script errors as fatal boot errors (ignore extensions / "Script error.")
+            if (e && e.message && isSameOriginAsset(e.filename)) {
               recordError(e.message);
               showFallbackUI(lastBootError);
             }
@@ -312,18 +377,11 @@
           true
         );
 
-        window.addEventListener('unhandledrejection', function (e) {
-          if (window.__VAMSANJ_READY__) return;
-          var reason = e && e.reason;
-          var msg = reason && reason.message ? reason.message : String(reason || '');
-          recordError(msg);
-          showFallbackUI(lastBootError);
-        });
-
         window.addEventListener('vite:preloadError', function () {
+          if (window.__VAMSANJ_READY__) return;
           recordError('Preload error (stale asset chunk)');
           if (navigator.onLine) {
-            clearAndReload(false);
+            runRecovery(false, null);
           } else {
             showFallbackUI(lastBootError);
           }
@@ -333,7 +391,7 @@
           if (!window.__VAMSANJ_READY__) {
             showFallbackUI(lastBootError);
           }
-        }, 16000);
+        }, 20000);
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>

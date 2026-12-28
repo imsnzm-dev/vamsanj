@@ -181,8 +181,12 @@ export const PWAUpdatePrompt: React.FC = () => {
     }
 
     // Proactively remove the legacy pages-cache (which could hold opaque status-0 responses)
-    if ('caches' in window) {
-      void caches.delete(LEGACY_PAGES_CACHE_NAME).catch(() => undefined);
+    try {
+      if (window.caches && typeof window.caches.delete === 'function') {
+        void window.caches.delete(LEGACY_PAGES_CACHE_NAME).catch(() => undefined);
+      }
+    } catch {
+      // ignore restricted WebView cache errors
     }
 
     // Confirm to the user if this load happened right after clicking Update

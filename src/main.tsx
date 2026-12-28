@@ -12,15 +12,17 @@ declare global {
 interface ErrorBoundaryState {
   hasError: boolean;
   errorMessage: string;
+  isRecovering: boolean;
 }
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
   ErrorBoundaryState
 > {
-  state: ErrorBoundaryState = { hasError: false, errorMessage: '' };
+  state: ErrorBoundaryState = { hasError: false, errorMessage: '', isRecovering: false };
+  private didNavigate = false;
 
-  static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
+  static getDerivedStateFromError(error: unknown): Partial<ErrorBoundaryState> {
     const msg =
       error instanceof Error
         ? `${error.name}: ${error.message}`
@@ -33,19 +35,31 @@ class AppErrorBoundary extends React.Component<
     window.__VAMSANJ_READY__ = true;
   }
 
-  private handleRecover = async () => {
+  private navigateOnce = () => {
+    if (this.didNavigate) return;
+    this.didNavigate = true;
     try {
-      if ('caches' in window) {
-        const keys = await caches.keys();
-        await Promise.all(keys.map((k) => caches.delete(k)));
-      }
-      if ('serviceWorker' in navigator) {
-        const regs = await navigator.serviceWorker.getRegistrations();
-        await Promise.all(regs.map((r) => r.unregister()));
-      }
+      const url = new URL(window.location.href);
+      url.searchParams.delete('v_rec');
+      url.searchParams.set('v', String(Date.now()));
+      window.location.assign(url.toString());
     } catch {
-      // ignore cleanup failures
+      try {
+        window.location.reload();
+      } catch {
+        window.location.href = '/';
+      }
     }
+    window.setTimeout(() => {
+      this.didNavigate = false;
+      this.setState({ isRecovering: false });
+    }, 3000);
+  };
+
+  private handleRecover = () => {
+    if (this.state.isRecovering) return;
+    this.setState({ isRecovering: true });
+
     try {
       localStorage.removeItem('vamsanj_scenarios_v1');
       localStorage.removeItem('vamsanj_prefs_v1');
@@ -53,13 +67,55 @@ class AppErrorBoundary extends React.Component<
     } catch {
       // ignore storage failures
     }
+
+    // Hard 600ms ceiling so hanging caches/SW APIs can never freeze the recovery button
+    const navTimer = window.setTimeout(this.navigateOnce, 600);
+    const tasks: Promise<unknown>[] = [];
+
     try {
-      const url = new URL(window.location.href);
-      url.searchParams.delete('v_rec');
-      url.searchParams.set('v', String(Date.now()));
-      window.location.replace(url.toString());
+      if (window.caches && typeof window.caches.keys === 'function') {
+        tasks.push(
+          window.caches
+            .keys()
+            .then((keys) => Promise.all(keys.map((k) => window.caches.delete(k).catch(() => undefined))))
+            .catch(() => undefined)
+        );
+      }
     } catch {
-      window.location.reload();
+      // ignore cache errors
+    }
+
+    try {
+      if (
+        window.navigator &&
+        window.navigator.serviceWorker &&
+        typeof window.navigator.serviceWorker.getRegistrations === 'function'
+      ) {
+        tasks.push(
+          window.navigator.serviceWorker
+            .getRegistrations()
+            .then((regs) => Promise.all(regs.map((r) => r.unregister().catch(() => undefined))))
+            .catch(() => undefined)
+        );
+      }
+    } catch {
+      // ignore SW errors
+    }
+
+    if (tasks.length > 0) {
+      Promise.all(tasks).then(
+        () => {
+          window.clearTimeout(navTimer);
+          this.navigateOnce();
+        },
+        () => {
+          window.clearTimeout(navTimer);
+          this.navigateOnce();
+        }
+      );
+    } else {
+      window.clearTimeout(navTimer);
+      this.navigateOnce();
     }
   };
 
@@ -87,10 +143,13 @@ class AppErrorBoundary extends React.Component<
             )}
             <button
               type="button"
-              onClick={() => void this.handleRecover()}
-              className="px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold cursor-pointer"
+              disabled={this.state.isRecovering}
+              onClick={this.handleRecover}
+              className="px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-70 text-white text-sm font-semibold cursor-pointer"
             >
-              پاک‌سازی کش و باز کردن مجدد
+              {this.state.isRecovering
+                ? 'در حال پاک‌سازی و بارگذاری مجدد...'
+                : 'پاک‌سازی کش و باز کردن مجدد'}
             </button>
           </div>
         </div>
