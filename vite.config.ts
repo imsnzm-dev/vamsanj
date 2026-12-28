@@ -144,7 +144,10 @@ function makeCssCompatible(rawCss: string): string {
   return unwrapTopLevelLayers(withRgb);
 }
 
-export default defineConfig(() => {
+export default defineConfig(({ command }) => {
+  if (command === 'build') {
+    process.env.NODE_ENV = 'production';
+  }
   return {
     plugins: [
       react(),
@@ -189,11 +192,13 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          cacheId: 'vamsanj-v2',
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
+          importScripts: ['/sw-cleanup.js'],
           globPatterns: ['**/*.{js,css,ico,png,svg,woff,woff2}'],
-          globIgnores: ['**/google*.html', '**/robots.txt', '**/sitemap.xml'],
+          globIgnores: ['**/google*.html', '**/robots.txt', '**/sitemap.xml', '**/sw-cleanup.js'],
           navigateFallback: null,
           runtimeCaching: [
             {
@@ -204,14 +209,14 @@ export default defineConfig(() => {
                 url.pathname !== '/sitemap.xml',
               handler: 'NetworkFirst',
               options: {
-                cacheName: 'pages-cache',
+                cacheName: 'vamsanj-pages-v2',
                 networkTimeoutSeconds: 8,
                 expiration: {
                   maxEntries: 5,
-                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                  maxAgeSeconds: 60 * 60 * 24 * 7,
                 },
                 cacheableResponse: {
-                  statuses: [0, 200],
+                  statuses: [200],
                 },
               },
             },

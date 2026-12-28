@@ -7,13 +7,24 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 22
+      - key: NODE_ENV
+        value: production
     headers:
+      - path: /
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
       - path: /sw.js
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /sw-cleanup.js
+        name: Cache-Control
+        value: no-cache, no-store, must-revalidate
+      - path: /workbox-*.js
         name: Cache-Control
         value: no-cache, no-store, must-revalidate
       - path: /index.html
         name: Cache-Control
-        value: no-cache, must-revalidate
+        value: no-cache, no-store, must-revalidate
       - path: /manifest.webmanifest
         name: Cache-Control
         value: no-cache, must-revalidate

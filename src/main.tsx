@@ -9,20 +9,28 @@ declare global {
   }
 }
 
-window.__VAMSANJ_READY__ = true;
-
 interface ErrorBoundaryState {
   hasError: boolean;
+  errorMessage: string;
 }
 
 class AppErrorBoundary extends React.Component<
   { children: React.ReactNode },
   ErrorBoundaryState
 > {
-  state: ErrorBoundaryState = { hasError: false };
+  state: ErrorBoundaryState = { hasError: false, errorMessage: '' };
 
-  static getDerivedStateFromError(): ErrorBoundaryState {
-    return { hasError: true };
+  static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
+    const msg =
+      error instanceof Error
+        ? `${error.name}: ${error.message}`
+        : String(error || 'Unknown error');
+    return { hasError: true, errorMessage: msg.slice(0, 180) };
+  }
+
+  componentDidCatch() {
+    // Prevent the index.html boot timeout from overwriting our recovery UI.
+    window.__VAMSANJ_READY__ = true;
   }
 
   private handleRecover = async () => {
@@ -41,12 +49,18 @@ class AppErrorBoundary extends React.Component<
     try {
       localStorage.removeItem('vamsanj_scenarios_v1');
       localStorage.removeItem('vamsanj_prefs_v1');
+      sessionStorage.removeItem('vamsanj_boot_recover');
     } catch {
       // ignore storage failures
     }
-    const url = new URL(window.location.href);
-    url.searchParams.set('v', String(Date.now()));
-    window.location.replace(url.toString());
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('v_rec');
+      url.searchParams.set('v', String(Date.now()));
+      window.location.replace(url.toString());
+    } catch {
+      window.location.reload();
+    }
   };
 
   render() {
@@ -63,6 +77,14 @@ class AppErrorBoundary extends React.Component<
             <p className="text-sm text-slate-600 leading-relaxed">
               ممکن است کش قدیمی مرورگر یا داده‌های ذخیره‌شده قبلی باعث بروز این مشکل شده باشد. با زدن دکمه زیر برنامه با نسخه تازه باز می‌شود.
             </p>
+            {this.state.errorMessage && (
+              <p
+                dir="ltr"
+                className="text-[11px] font-mono text-slate-500 bg-slate-100 rounded-lg px-3 py-2 break-words"
+              >
+                {this.state.errorMessage}
+              </p>
+            )}
             <button
               type="button"
               onClick={() => void this.handleRecover()}
@@ -78,8 +100,11 @@ class AppErrorBoundary extends React.Component<
   }
 }
 
-createRoot(document.getElementById('root')!).render(
-  <AppErrorBoundary>
-    <App />
-  </AppErrorBoundary>
-);
+const rootEl = document.getElementById('root');
+if (rootEl) {
+  createRoot(rootEl).render(
+    <AppErrorBoundary>
+      <App />
+    </AppErrorBoundary>
+  );
+}

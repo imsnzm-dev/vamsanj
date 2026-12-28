@@ -6,7 +6,8 @@ const JUST_UPDATED_KEY = 'vamsanj_just_updated_ts';
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const HOURLY_POLL_MS = 60 * 60 * 1000;
 const POST_UPDATE_GRACE_MS = 10_000;
-const PAGES_CACHE_NAME = 'pages-cache';
+const PAGES_CACHE_NAME = 'vamsanj-pages-v2';
+const LEGACY_PAGES_CACHE_NAME = 'pages-cache';
 
 function readLastCheck(): number {
   try {
@@ -49,9 +50,15 @@ function consumeRecentUpdate(): boolean {
 async function warmPagesCache() {
   if (!('caches' in window) || !navigator.onLine) return;
   try {
-    const cache = await caches.open(PAGES_CACHE_NAME);
     const response = await fetch('/', { cache: 'no-store' });
-    if (response.ok) {
+    const ct = (response.headers.get('content-type') || '').toLowerCase();
+    if (
+      response.ok &&
+      response.status === 200 &&
+      !response.redirected &&
+      ct.indexOf('text/html') !== -1
+    ) {
+      const cache = await caches.open(PAGES_CACHE_NAME);
       await cache.put('/', response.clone());
     }
   } catch {
@@ -62,6 +69,7 @@ async function warmPagesCache() {
 function reloadWithCacheBust() {
   try {
     const url = new URL(window.location.href);
+    url.searchParams.delete('v_rec');
     url.searchParams.set('v', String(Date.now()));
     window.location.replace(url.toString());
   } catch {
@@ -73,7 +81,10 @@ async function clearRuntimePagesCache() {
   if (!('caches' in window)) return;
   try {
     await Promise.race([
-      caches.delete(PAGES_CACHE_NAME),
+      Promise.all([
+        caches.delete(PAGES_CACHE_NAME),
+        caches.delete(LEGACY_PAGES_CACHE_NAME),
+      ]),
       new Promise<void>((resolve) => window.setTimeout(resolve, 700)),
     ]);
   } catch {
@@ -167,6 +178,11 @@ export const PWAUpdatePrompt: React.FC = () => {
       }
     } catch {
       // ignore URL parsing issues
+    }
+
+    // Proactively remove the legacy pages-cache (which could hold opaque status-0 responses)
+    if ('caches' in window) {
+      void caches.delete(LEGACY_PAGES_CACHE_NAME).catch(() => undefined);
     }
 
     // Confirm to the user if this load happened right after clicking Update

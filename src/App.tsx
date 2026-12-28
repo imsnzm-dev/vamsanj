@@ -133,6 +133,10 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
+    (window as unknown as { __VAMSANJ_READY__?: boolean }).__VAMSANJ_READY__ = true;
+  }, []);
+
+  useEffect(() => {
     const root = document.documentElement;
     if (isDark) {
       root.classList.add('dark');
@@ -140,9 +144,10 @@ export default function App() {
       root.classList.remove('dark');
     }
     const themeColor = isDark ? '#0b1120' : '#0f766e';
-    document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((tag) => {
-      tag.content = themeColor;
-    });
+    const metaTags = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+    for (let i = 0; i < metaTags.length; i++) {
+      metaTags[i].content = themeColor;
+    }
     try {
       localStorage.setItem(STORAGE_PREFS_KEY, JSON.stringify({ unit, digits, isDark }));
     } catch {
