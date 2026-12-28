@@ -200,13 +200,20 @@ export const PWAUpdatePrompt: React.FC = () => {
 
     window.addEventListener('vamsanj:force-update', handleManualCheck);
 
-    if (!('serviceWorker' in navigator) || !import.meta.env.PROD) {
+    let swContainer: ServiceWorkerContainer | null = null;
+    try {
+      swContainer = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
+    } catch {
+      swContainer = null;
+    }
+
+    if (!swContainer || !import.meta.env.PROD) {
       return () => {
         window.removeEventListener('vamsanj:force-update', handleManualCheck);
       };
     }
 
-    hadControllerRef.current = Boolean(navigator.serviceWorker.controller);
+    hadControllerRef.current = Boolean(swContainer.controller);
     let disposed = false;
 
     const handleControllerChange = () => {
@@ -226,9 +233,9 @@ export const PWAUpdatePrompt: React.FC = () => {
       }
     };
 
-    navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
+    swContainer.addEventListener('controllerchange', handleControllerChange);
 
-    navigator.serviceWorker
+    swContainer
       .register('/sw.js', { scope: '/', updateViaCache: 'none' })
       .then((registration) => {
         if (disposed) return;
@@ -237,7 +244,7 @@ export const PWAUpdatePrompt: React.FC = () => {
         // If an updated worker is already waiting when opened, prompt immediately
         if (
           registration.waiting &&
-          navigator.serviceWorker.controller &&
+          swContainer.controller &&
           Date.now() >= suppressedUntilRef.current
         ) {
           setNeedRefresh(true);
@@ -255,7 +262,7 @@ export const PWAUpdatePrompt: React.FC = () => {
               if (Date.now() < suppressedUntilRef.current) {
                 return;
               }
-              if (navigator.serviceWorker.controller) {
+              if (swContainer.controller) {
                 setNeedRefresh(true);
               } else {
                 setOfflineReady(true);
@@ -294,7 +301,7 @@ export const PWAUpdatePrompt: React.FC = () => {
     return () => {
       disposed = true;
       window.clearInterval(intervalId);
-      navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
+      swContainer.removeEventListener('controllerchange', handleControllerChange);
       window.removeEventListener('online', handleOnline);
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('vamsanj:force-update', handleManualCheck);

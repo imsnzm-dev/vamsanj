@@ -282,7 +282,7 @@ export default function App() {
     input.method === 'annuity' || input.method === 'zero_fee';
 
   return (
-    <div className="min-h-dvh overflow-x-clip flex flex-col bg-[#F6F8FA] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen min-h-dvh overflow-x-clip flex flex-col bg-[#F6F8FA] dark:bg-[#0B1120] text-slate-900 dark:text-slate-100">
       {/* Top Bar Contract: 3 clean zones separated by gap-8 */}
       <header className="sticky top-0 z-30 safe-pt bg-white/95 dark:bg-slate-950/95 backdrop-blur-sm border-b border-slate-200 dark:border-slate-800">
         <div className="max-w-[1280px] mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-4 md:gap-8">

@@ -37,6 +37,22 @@
     <meta name="twitter:description" content="محاسبه دقیق اقساط بانکی، قرض‌الحسنه، کشف نرخ سود پنهان و نرخ واقعی وام پس از کسر هزینه خرید امتیاز." />
     <meta name="twitter:image" content="https://vamsanj.onrender.com/src/assets/images/vamsanj_og_banner_1798361569490.jpg" />
 
+    <script>
+      if (typeof globalThis === 'undefined') { window.globalThis = window; }
+      if (typeof window.queueMicrotask !== 'function') {
+        window.queueMicrotask = function (cb) { Promise.resolve().then(cb); };
+      }
+      if (typeof Promise !== 'undefined' && typeof Promise.allSettled !== 'function') {
+        Promise.allSettled = function (arr) {
+          return Promise.all(Array.prototype.map.call(arr, function (p) {
+            return Promise.resolve(p).then(
+              function (value) { return { status: 'fulfilled', value: value }; },
+              function (reason) { return { status: 'rejected', reason: reason }; }
+            );
+          }));
+        };
+      }
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -103,7 +119,11 @@
     </script>
   </head>
   <body class="bg-[#F6F8FA] text-slate-900 dark:bg-[#0B1120] dark:text-slate-100 antialiased selection:bg-teal-100 selection:text-teal-900 dark:selection:bg-teal-900/50 dark:selection:text-teal-100">
-    <div id="root"></div>
+    <div id="root">
+      <div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,-apple-system,sans-serif;direction:rtl;text-align:center;color:#475569;font-size:14px;">
+        در حال بارگذاری وام‌سنج...
+      </div>
+    </div>
     <noscript>
       <div style="padding:24px;text-align:center;font-family:sans-serif;direction:rtl;">
         برای استفاده از وام‌سنج، جاوااسکریپت مرورگر خود را فعال کنید.
@@ -183,13 +203,13 @@
         function showFallbackUI() {
           if (window.__VAMSANJ_READY__ || recoveredShown) return;
           var root = document.getElementById('root');
-          if (!root || root.children.length > 0) return;
+          if (!root) return;
           recoveredShown = true;
           root.innerHTML =
             '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,-apple-system,sans-serif;direction:rtl;text-align:center;">' +
             '<div style="max-width:420px;width:100%;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:24px;box-shadow:0 4px 16px rgba(15,23,42,0.06);">' +
             '<h1 style="margin:0 0 10px;font-size:18px;color:#0f172a;">مشکل در بارگذاری وام‌سنج</h1>' +
-            '<p style="margin:0 0 16px;font-size:13px;line-height:1.7;color:#475569;">ممکن است کش قدیمی مرورگر یا اختلال موقت شبکه مانع بارگذاری فایل‌های برنامه شده باشد. روی دکمه زیر بزنید تا کش پاک و صفحه مجدد بارگذاری شود.</p>' +
+            '<p style="margin:0 0 16px;font-size:13px;line-height:1.7;color:#475569;">بارگذاری برنامه بیشتر از حد معمول طول کشید یا کش قدیمی مرورگر مانع اجرا شده است. روی دکمه زیر بزنید تا کش پاک و صفحه مجدد بارگذاری شود.</p>' +
             '<button id="vamsanj-recover-btn" type="button" style="background:#0f766e;color:#fff;border:none;border-radius:10px;padding:10px 18px;font-size:13px;font-weight:600;cursor:pointer;">پاک‌سازی کش و بارگذاری مجدد</button>' +
             '</div></div>';
           var btn = document.getElementById('vamsanj-recover-btn');
@@ -224,13 +244,9 @@
 
         setTimeout(function () {
           if (!window.__VAMSANJ_READY__) {
-            if (navigator.onLine) {
-              clearAndReload(false);
-            } else {
-              showFallbackUI();
-            }
+            showFallbackUI();
           }
-        }, 6500);
+        }, 16000);
       })();
     </script>
     <script type="module" src="/src/main.tsx"></script>
