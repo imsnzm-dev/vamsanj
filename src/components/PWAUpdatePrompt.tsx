@@ -168,7 +168,7 @@ export const PWAUpdatePrompt: React.FC = () => {
   }, [isUpdating, performReload]);
 
   useEffect(() => {
-    // Clean up temporary cache-bust query params (?v=...&v_rec=1) after a forced reload
+    // Clean up temporary cache-bust query params (?v=...&v_rec=1) and boot-recover flag after a successful mount
     try {
       const current = new URL(window.location.href);
       if (current.searchParams.has('v') || current.searchParams.has('v_rec')) {
@@ -176,8 +176,9 @@ export const PWAUpdatePrompt: React.FC = () => {
         current.searchParams.delete('v_rec');
         window.history.replaceState({}, '', current.pathname + current.search + current.hash);
       }
+      sessionStorage.removeItem('vamsanj_boot_recover');
     } catch {
-      // ignore URL parsing issues
+      // ignore URL/storage issues
     }
 
     // Proactively remove the legacy pages-cache (which could hold opaque status-0 responses)
