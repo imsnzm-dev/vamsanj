@@ -155,7 +155,7 @@ export const ToolsAndCompareTab: React.FC<ToolsAndCompareTabProps> = ({
                           )}
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                          {LOAN_METHOD_LABELS[sc.summary.method].split('(')[0].trim()} ·{' '}
+                          {(LOAN_METHOD_LABELS[sc.summary.method] ?? 'تسهیلات').split('(')[0].trim()} ·{' '}
                           {formatDigits(sc.summary.installmentCount, digits)} قسط
                         </div>
                       </td>

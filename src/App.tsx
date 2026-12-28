@@ -108,15 +108,23 @@ export default function App() {
       if (!raw) return [];
       const parsed: unknown = JSON.parse(raw);
       if (!Array.isArray(parsed)) return [];
-      return parsed.filter(
-        (item): item is SavedScenario =>
-          Boolean(item) &&
-          typeof item === 'object' &&
-          typeof (item as SavedScenario).id === 'string' &&
-          typeof (item as SavedScenario).name === 'string' &&
-          Boolean((item as SavedScenario).summary) &&
-          Boolean((item as SavedScenario).input)
-      );
+      return parsed
+        .filter((item): item is SavedScenario => {
+          if (!item || typeof item !== 'object') return false;
+          const sc = item as Partial<SavedScenario>;
+          if (typeof sc.id !== 'string' || typeof sc.name !== 'string') return false;
+          if (!sc.summary || typeof sc.summary !== 'object') return false;
+          if (!sc.input || typeof sc.input !== 'object') return false;
+          const s = sc.summary as Partial<SavedScenario['summary']>;
+          return (
+            Number.isFinite(s.amount) &&
+            Number.isFinite(s.installmentCount) &&
+            Number.isFinite(s.regularInstallment) &&
+            typeof s.method === 'string' &&
+            s.method in LOAN_METHOD_LABELS
+          );
+        })
+        .slice(0, 12);
     } catch {
       return [];
     }

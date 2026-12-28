@@ -66,7 +66,7 @@ export default defineConfig(() => {
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'pages-cache',
-                networkTimeoutSeconds: 3,
+                networkTimeoutSeconds: 8,
                 expiration: {
                   maxEntries: 5,
                   maxAgeSeconds: 60 * 60 * 24 * 30,
@@ -140,6 +140,9 @@ export default defineConfig(() => {
       alias: {
         '@': path.resolve(__dirname, '.'),
       },
+    },
+    build: {
+      target: ['es2019', 'chrome75', 'safari13', 'firefox70'],
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.

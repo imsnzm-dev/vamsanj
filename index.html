@@ -39,7 +39,15 @@
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
+    />
+    <noscript>
+      <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    </noscript>
 
     <!-- Schema.org Structured Data: WebApplication + FAQPage -->
     <script type="application/ld+json">
@@ -96,6 +104,135 @@
   </head>
   <body class="bg-[#F6F8FA] text-slate-900 dark:bg-[#0B1120] dark:text-slate-100 antialiased selection:bg-teal-100 selection:text-teal-900 dark:selection:bg-teal-900/50 dark:selection:text-teal-100">
     <div id="root"></div>
+    <noscript>
+      <div style="padding:24px;text-align:center;font-family:sans-serif;direction:rtl;">
+        برای استفاده از وام‌سنج، جاوااسکریپت مرورگر خود را فعال کنید.
+      </div>
+    </noscript>
+    <script>
+      (function () {
+        var RECOVER_KEY = 'vamsanj_boot_recover';
+        var recoveredShown = false;
+
+        function alreadyRecoveredRecently() {
+          if (window.location.search.indexOf('v_rec=1') !== -1) return true;
+          try {
+            var last = Number(sessionStorage.getItem(RECOVER_KEY) || '0');
+            return Boolean(last && Date.now() - last < 30000);
+          } catch (e) {
+            return false;
+          }
+        }
+
+        function clearAndReload(force) {
+          if (!force && alreadyRecoveredRecently()) {
+            showFallbackUI();
+            return;
+          }
+          try {
+            sessionStorage.setItem(RECOVER_KEY, String(Date.now()));
+          } catch (e) {}
+
+          var tasks = [];
+          try {
+            if ('caches' in window) {
+              tasks.push(
+                caches.keys().then(function (keys) {
+                  return Promise.all(
+                    keys.map(function (k) {
+                      return caches.delete(k);
+                    })
+                  );
+                })
+              );
+            }
+          } catch (e) {}
+          try {
+            if ('serviceWorker' in navigator) {
+              tasks.push(
+                navigator.serviceWorker.getRegistrations().then(function (regs) {
+                  return Promise.all(
+                    regs.map(function (r) {
+                      return r.unregister();
+                    })
+                  );
+                })
+              );
+            }
+          } catch (e) {}
+
+          var done = function () {
+            try {
+              var u = new URL(window.location.href);
+              u.searchParams.set('v', String(Date.now()));
+              u.searchParams.set('v_rec', '1');
+              window.location.replace(u.toString());
+            } catch (e) {
+              window.location.reload();
+            }
+          };
+
+          if (tasks.length) {
+            Promise.all(tasks).then(done, done);
+            setTimeout(done, 1500);
+          } else {
+            done();
+          }
+        }
+
+        function showFallbackUI() {
+          if (window.__VAMSANJ_READY__ || recoveredShown) return;
+          var root = document.getElementById('root');
+          if (!root || root.children.length > 0) return;
+          recoveredShown = true;
+          root.innerHTML =
+            '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,-apple-system,sans-serif;direction:rtl;text-align:center;">' +
+            '<div style="max-width:420px;width:100%;background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:24px;box-shadow:0 4px 16px rgba(15,23,42,0.06);">' +
+            '<h1 style="margin:0 0 10px;font-size:18px;color:#0f172a;">مشکل در بارگذاری وام‌سنج</h1>' +
+            '<p style="margin:0 0 16px;font-size:13px;line-height:1.7;color:#475569;">ممکن است کش قدیمی مرورگر یا اختلال موقت شبکه مانع بارگذاری فایل‌های برنامه شده باشد. روی دکمه زیر بزنید تا کش پاک و صفحه مجدد بارگذاری شود.</p>' +
+            '<button id="vamsanj-recover-btn" type="button" style="background:#0f766e;color:#fff;border:none;border-radius:10px;padding:10px 18px;font-size:13px;font-weight:600;cursor:pointer;">پاک‌سازی کش و بارگذاری مجدد</button>' +
+            '</div></div>';
+          var btn = document.getElementById('vamsanj-recover-btn');
+          if (btn) {
+            btn.onclick = function () {
+              clearAndReload(true);
+            };
+          }
+        }
+
+        window.addEventListener(
+          'error',
+          function (e) {
+            if (window.__VAMSANJ_READY__) return;
+            var target = e && e.target;
+            if (!target || !navigator.onLine) return;
+            var tag = target.tagName;
+            var resourceUrl = target.src || target.href || '';
+            if (
+              (tag === 'SCRIPT' || tag === 'LINK') &&
+              resourceUrl.indexOf('/assets/') !== -1
+            ) {
+              clearAndReload(false);
+            }
+          },
+          true
+        );
+
+        window.addEventListener('vite:preloadError', function () {
+          if (navigator.onLine) clearAndReload(false);
+        });
+
+        setTimeout(function () {
+          if (!window.__VAMSANJ_READY__) {
+            if (navigator.onLine) {
+              clearAndReload(false);
+            } else {
+              showFallbackUI();
+            }
+          }
+        }, 6500);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

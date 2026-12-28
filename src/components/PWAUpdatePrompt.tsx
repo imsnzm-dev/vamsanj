@@ -157,11 +157,12 @@ export const PWAUpdatePrompt: React.FC = () => {
   }, [isUpdating, performReload]);
 
   useEffect(() => {
-    // Clean up temporary cache-bust query param (?v=...) after a forced reload
+    // Clean up temporary cache-bust query params (?v=...&v_rec=1) after a forced reload
     try {
       const current = new URL(window.location.href);
-      if (current.searchParams.has('v')) {
+      if (current.searchParams.has('v') || current.searchParams.has('v_rec')) {
         current.searchParams.delete('v');
+        current.searchParams.delete('v_rec');
         window.history.replaceState({}, '', current.pathname + current.search + current.hash);
       }
     } catch {

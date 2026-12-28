@@ -11,8 +11,18 @@ export function usePWAInstall() {
   const [isIOS, setIsIOS] = useState(false);
 
   useEffect(() => {
+    const getMatches = () => {
+      try {
+        return typeof window.matchMedia === 'function'
+          ? window.matchMedia('(display-mode: standalone)').matches
+          : false;
+      } catch {
+        return false;
+      }
+    };
+
     const checkStandalone = () =>
-      window.matchMedia('(display-mode: standalone)').matches ||
+      getMatches() ||
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
 
     setIsInstalled(checkStandalone());
@@ -33,17 +43,32 @@ export function usePWAInstall() {
       setDeferredPrompt(null);
     };
 
-    const mq = window.matchMedia('(display-mode: standalone)');
+    const mq =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(display-mode: standalone)')
+        : null;
     const handleMqChange = () => setIsInstalled(checkStandalone());
 
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
     window.addEventListener('appinstalled', handleInstalled);
-    mq.addEventListener?.('change', handleMqChange);
+    if (mq) {
+      if (typeof mq.addEventListener === 'function') {
+        mq.addEventListener('change', handleMqChange);
+      } else if (typeof mq.addListener === 'function') {
+        mq.addListener(handleMqChange);
+      }
+    }
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
       window.removeEventListener('appinstalled', handleInstalled);
-      mq.removeEventListener?.('change', handleMqChange);
+      if (mq) {
+        if (typeof mq.removeEventListener === 'function') {
+          mq.removeEventListener('change', handleMqChange);
+        } else if (typeof mq.removeListener === 'function') {
+          mq.removeListener(handleMqChange);
+        }
+      }
     };
   }, []);
 

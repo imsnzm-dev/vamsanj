@@ -11,7 +11,9 @@ export function toPersianDigits(input: string | number): string {
 export function toEnglishDigits(input: string): string {
   let out = input;
   for (let i = 0; i < 10; i++) {
-    out = out.replaceAll(FA_DIGITS[i], String(i)).replaceAll(AR_DIGITS[i], String(i));
+    out = out
+      .replace(new RegExp(FA_DIGITS[i], 'g'), String(i))
+      .replace(new RegExp(AR_DIGITS[i], 'g'), String(i));
   }
   return out;
 }
@@ -36,7 +38,7 @@ export function formatMoney(
   const absStr = Math.abs(rounded)
     .toString()
     .replace(/\B(?=(\d{3})+(?!\d))/g, '٬');
-  const formatted = sign + (digits === 'fa' ? toPersianDigits(absStr) : absStr.replaceAll('٬', ','));
+  const formatted = sign + (digits === 'fa' ? toPersianDigits(absStr) : absStr.replace(/٬/g, ','));
   if (!showUnit) return formatted;
   return `${formatted} ${unit === 'toman' ? 'تومان' : 'ریال'}`;
 }
@@ -252,7 +254,7 @@ export function exportToCsv(filename: string, headers: string[], rows: (string |
     const safe =
       typeof cell === 'string' && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
     if (safe.includes(',') || safe.includes('"') || safe.includes('\n')) {
-      return `"${safe.replaceAll('"', '""')}"`;
+      return `"${safe.replace(/"/g, '""')}"`;
     }
     return safe;
   };
