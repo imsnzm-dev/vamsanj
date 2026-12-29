@@ -50,6 +50,7 @@ import { PWAUpdatePrompt } from './components/PWAUpdatePrompt';
 import { DepositLockControls } from './components/DepositLockControls';
 import { PresetPicker } from './components/PresetPicker';
 import { PlatformCompareCard } from './components/PlatformCompareCard';
+import { CalculatorOnboardingGuide } from './components/CalculatorOnboardingGuide';
 
 type AppTab = 'calculator' | 'score' | 'reverse' | 'deposit' | 'compare';
 
@@ -72,6 +73,7 @@ export default function App() {
   const [activeCategory, setActiveCategory] = useState<PresetCategoryId>('qarz');
   const [activePlatformId, setActivePlatformId] = useState<string | null>(null);
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [loadedFromScenario, setLoadedFromScenario] = useState(false);
   const [comparePlatformsMode, setComparePlatformsMode] = useState(false);
   const [chartView, setChartView] = useState<'rates' | 'balance'>('rates');
 
@@ -212,6 +214,7 @@ export default function App() {
     setActiveCategory(category);
     setActivePlatformId(platformId);
     setActivePresetId(preset.id);
+    setLoadedFromScenario(false);
     if (category === 'fintech') {
       setShowScoreSectionInFintech(false);
     }
@@ -227,6 +230,7 @@ export default function App() {
     setActiveCategory(category);
     setActivePlatformId(null);
     setActivePresetId(null);
+    setLoadedFromScenario(false);
     if (category !== 'fintech') {
       setComparePlatformsMode(false);
     }
@@ -236,10 +240,15 @@ export default function App() {
     const platform = PRESET_PLATFORMS.find((p) => p.id === platformId);
     if (!platform || platform.variants.length === 0) return;
     setComparePlatformsMode(false);
+    setLoadedFromScenario(false);
     applyPresetObject(platform.variants[0], platform.id, platform.category);
   };
 
   const handleSaveScenario = () => {
+    if (activeTab === 'calculator' && activePlatformId === null && !loadedFromScenario) {
+      showToast('ابتدا نوع وام یا پلتفرم را از ردیف بالا انتخاب کنید.');
+      return;
+    }
     const baseName = input.title?.trim() || 'وام';
     const scoreTag =
       currentScoreCost > 0
@@ -273,11 +282,13 @@ export default function App() {
     setInput({ ...DEFAULT_LOAN_INPUT, ...sc.input });
     setActivePlatformId(null);
     setActivePresetId(null);
+    setLoadedFromScenario(true);
     setActiveTab('calculator');
     showToast(`سناریوی «${sc.name}» بارگذاری شد.`);
   };
 
   const isFintechFocused = activeCategory === 'fintech';
+  const showCalculatorPanel = activePlatformId !== null || loadedFromScenario;
   const hasActiveScoreSettings =
     input.scoreCostMode !== 'amount' || input.scoreCostAmount > 0;
   const shouldShowScoreControls =
@@ -432,6 +443,7 @@ export default function App() {
                   setInput(DEFAULT_LOAN_INPUT);
                   setActivePlatformId(null);
                   setActivePresetId(null);
+                  setLoadedFromScenario(false);
                   setShowScoreSectionInFintech(false);
                   showToast('مقادیر به حالت پیش‌فرض بازگشت.');
                 }}
@@ -499,6 +511,11 @@ export default function App() {
                 unit={unit}
                 digits={digits}
                 initialMarketPrice={input.marketCashPrice}
+              />
+            ) : !showCalculatorPanel ? (
+              <CalculatorOnboardingGuide
+                activeCategory={activeCategory}
+                digits={digits}
               />
             ) : (
             <>

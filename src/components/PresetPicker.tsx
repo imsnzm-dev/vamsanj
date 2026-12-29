@@ -64,7 +64,18 @@ export const PresetPicker: React.FC<PresetPickerProps> = ({
       </div>
 
       {/* Level 2: Sub-Branch (Platform / Bank) */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-0.5 clean-scroll">
+      <div
+        className={`flex items-center gap-2 overflow-x-auto clean-scroll rounded-xl transition-colors ${
+          !activePlatform
+            ? 'p-2 bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200/80 dark:border-teal-800/70'
+            : 'pb-0.5'
+        }`}
+      >
+        {!activePlatform && (
+          <span className="text-[11px] font-bold text-teal-800 dark:text-teal-300 whitespace-nowrap shrink-0 pl-1">
+            {activeCategory === 'fintech' ? 'پلتفرم:' : 'نوع وام:'}
+          </span>
+        )}
         {platforms.map((platform) => {
           const selected = activePlatform?.id === platform.id;
           return (
@@ -75,7 +86,7 @@ export const PresetPicker: React.FC<PresetPickerProps> = ({
               className={`px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[40px] border ${
                 selected
                   ? 'border-teal-600 dark:border-teal-400 bg-teal-50/80 dark:bg-teal-950/40 text-teal-800 dark:text-teal-200'
-                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:border-teal-400 dark:hover:border-teal-600'
               }`}
             >
               {platform.name}
