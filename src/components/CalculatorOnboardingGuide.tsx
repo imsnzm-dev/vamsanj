@@ -89,16 +89,21 @@ export const CalculatorOnboardingGuide: React.FC<CalculatorOnboardingGuideProps>
           </div>
 
           {/* Bold Clear Headline */}
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             <h2 className="text-xl sm:text-2xl lg:text-3xl font-extrabold text-slate-900 dark:text-slate-50 leading-snug tracking-tight [text-wrap:balance]">
               {isFintech
-                ? 'پلتفرم خرید قسطی را از بالا انتخاب کنید'
+                ? 'پلتفرم خرید قسطی موردنظرتان را از بالا انتخاب کنید'
                 : 'نوع وام موردنظرتان را از بالا انتخاب کنید'}
             </h2>
-            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-xl mx-auto">
+            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl mx-auto">
               {isFintech
-                ? 'به‌محض انتخاب پلتفرم، فرم محاسبه دقیق اقساط و مقایسه با قیمت نقد بازار باز می‌شود؛ همچنین می‌توانید دو پلتفرم را همزمان مقایسه کنید.'
-                : 'به‌محض انتخاب بانک یا طرح، فرم محاسبه مطابق همان شرایط باز می‌شود و می‌توانید تمام اعداد و کارمزدها را دقیقاً مطابق قرارداد خودتان ویرایش کنید.'}
+                ? 'اگر نام پلتفرم دقیقاً در فهرست نیست، نزدیک‌ترین پلتفرم به شرایط مدنظرتان را انتخاب کنید. پس از باز شدن فرم، قادر به ویرایش کلیه شرایط و جزئیات (قیمت کالا، قیمت نقد بازار، تعداد و مبلغ اقساط، کارمزد و هزینه‌های جانبی) هستید.'
+                : 'اگر طرح دقیقاً در فهرست نیست، نزدیک‌ترین وام یا بانک به شرایط مدنظرتان را انتخاب کنید. پس از باز شدن فرم، قادر به ویرایش کلیه شرایط و جزئیات (مبلغ وام، مدت بازپرداخت، نرخ کارمزد، هزینه امتیاز، دوره تنفس و سپرده مسدودی) هستید.'}
+            </p>
+            <p className="text-xs sm:text-sm font-semibold text-teal-700 dark:text-teal-300">
+              {isFintech
+                ? 'همچنین از دکمه «مقایسه همزمان ۲ پلتفرم» در بالا می‌توانید دو پیشنهاد را کنار هم بسنجید.'
+                : 'هیچ عددی ثابت و قفل‌شده نیست؛ تمام مقادیر مطابق شرایط واقعی شما تنظیم می‌شوند.'}
             </p>
           </div>
 
@@ -110,13 +115,13 @@ export const CalculatorOnboardingGuide: React.FC<CalculatorOnboardingGuideProps>
                   {formatDigits(1, digits)}
                 </span>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  {isFintech ? 'پلتفرم را بزنید' : 'طرح را انتخاب کنید'}
+                  {isFintech ? 'نزدیک‌ترین پلتفرم را بزنید' : 'نزدیک‌ترین وام را بزنید'}
                 </h3>
               </div>
               <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
                 {isFintech
-                  ? 'یکی از پلتفرم‌های ردیف بالا را انتخاب کنید تا ساختار اقساط و کارمزدش آماده شود.'
-                  : 'یکی از گزینه‌های ردیف بالا (مثل رسالت، مهر یا وام ۲۳ درصد) را انتخاب کنید.'}
+                  ? 'پلتفرم دلخواه یا نزدیک‌ترین گزینه به شرایط خودتان را از ردیف بالا انتخاب کنید.'
+                  : 'نوع وام دلخواه یا نزدیک‌ترین طرح بانکی به شرایط خودتان را از ردیف بالا انتخاب کنید.'}
               </p>
             </div>
 
